@@ -394,11 +394,16 @@ export async function extractDocumentInBackground(docType, files, { password, on
 }
 
 // ── Audit log (superadmin only) ────────────────────────────────────────────────
-export async function getAuditLog({ action, actor, limit } = {}) {
+// group: 'lender_access' for every lender-access action; search: part of a
+// student's or lender's name; before: the last entry's id, for "Load more".
+export async function getAuditLog({ action, actor, limit, group, search, before } = {}) {
   const params = {};
   if (action) params.action = action;
   if (actor) params.actor = actor;
   if (limit) params.limit = limit;
+  if (group) params.group = group;
+  if (search) params.search = search;
+  if (before) params.before = before;
   const data = await apiGet('/api/audit', params);
-  return { entries: data.entries || [], total: data.total || 0 };
+  return { entries: data.entries || [], total: data.total || 0, more: Boolean(data.more) };
 }

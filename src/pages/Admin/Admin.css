@@ -5103,3 +5103,30 @@ button.advisor-card:hover .advisor-card-go svg { transform: translateX(3px); }
 .field-strip-note { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: #8a5a00; }
 .field-strip-note.is-sent { padding: 8px 10px; border-radius: 10px; background: #fff4de; font-weight: 600; }
 
+
+/* Audit Log: quick views, search, lender column, removals highlighted */
+.audit-views { display: flex; gap: 6px; flex-wrap: wrap; padding: 14px 20px 0; }
+.audit-view { min-height: 32px; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-surface); font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.audit-view:hover { border-color: var(--border-accent); color: var(--primary); }
+.audit-view.is-active { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
+.audit-view.is-removed.is-active { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.audit-view:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); }
+.audit-toolbar-filter { flex-wrap: wrap; }
+.audit-input { height: 32px; min-width: 0; width: 150px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-surface); font: inherit; font-size: 13px; color: var(--text-primary); }
+.audit-input--wide { width: 200px; }
+.audit-input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+.audit-row--5 { grid-template-columns: 1.6fr 1.1fr 1.3fr 1.4fr 0.9fr; }
+.audit-action > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.audit-sub { margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
+.audit-lender { min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; color: var(--text-secondary); }
+.audit-bank { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--bg-hover); font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.audit-row--button.is-removed { background: var(--danger-bg); }
+.audit-row--button.is-removed:hover { background: #ffe4e4; }
+.audit-row--button.is-removed .audit-action { color: var(--danger); font-weight: 700; }
+.audit-dot--removed { background: var(--danger); }
+.audit-more { display: flex; justify-content: center; padding: 14px; }
+@media (max-width: 900px) {
+  .audit-row--5 { grid-template-columns: 1fr 1fr; }
+  .audit-row--5.audit-row--head { display: none; }
+  .audit-input, .audit-input--wide { width: 100%; }
+}

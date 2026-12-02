@@ -2452,7 +2452,9 @@ function StudentProfile({
   useEffect(() => {
     if (!canSeeActivity || activity !== null) return undefined;
     let cancelled = false;
-    getAuditLog({ limit: 500 })
+    // Searched by this student, so their whole history comes back — not
+    // just whatever is among the newest entries for everyone.
+    getAuditLog({ limit: 500, search: student.studentKey || studentAuditTarget(student) })
       .then(({ entries }) => {
         if (cancelled) return;
         const target = studentAuditTarget(student);
@@ -5521,54 +5523,115 @@ function LiveActivityFeed({ onViewAll, students, bankers, onOpenStudent }) {
   );
 }
 
+// The full audit trail, searched on the server (not just the newest few
+// hundred entries), with quick views for lender access. A removal shows who
+// had granted that access, so "access disappeared" always has an answer.
+const AUDIT_VIEWS = [
+  { id: "all", label: "Everything" },
+  { id: "lender", label: "Lender access", query: { group: "lender_access" } },
+  { id: "removed", label: "Access removed", query: { action: "banker_access.revoke" } },
+];
+const AUDIT_PAGE = 100;
+const shortWhen = (ts) => new Date(ts).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
 function AuditLogSection({ students, bankers, onOpenStudent }) {
   const [entries, setEntries] = useState([]);
+  const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [logErr, setLogErr] = useState("");
+  const [view, setView] = useState("all");
   const [actionFilter, setActionFilter] = useState("all");
+  const [who, setWho] = useState("");
+  const [search, setSearch] = useState("");
+  // What the list currently shows (applied when Search is pressed)
+  const [applied, setApplied] = useState({ who: "", search: "" });
   const [openEntry, setOpenEntry] = useState(null);
+
+  const queryFor = useCallback(() => {
+    const preset = AUDIT_VIEWS.find((v) => v.id === view)?.query || {};
+    const q = { ...preset, limit: AUDIT_PAGE };
+    if (actionFilter !== "all") { q.action = actionFilter; delete q.group; }
+    if (applied.who) q.actor = applied.who;
+    if (applied.search) q.search = applied.search;
+    return q;
+  }, [view, actionFilter, applied]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setLogErr("");
     try {
-      const { entries: fetched } = await getAuditLog({ limit: 300 });
+      const { entries: fetched, more: hasMore } = await getAuditLog(queryFor());
       setEntries(fetched);
+      setMore(hasMore);
     } catch (e) {
       setLogErr("Could not load audit log: " + e.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [queryFor]);
+
+  const loadMore = async () => {
+    if (!entries.length) return;
+    setLoadingMore(true);
+    try {
+      const { entries: fetched, more: hasMore } = await getAuditLog({ ...queryFor(), before: entries[entries.length - 1].id });
+      setEntries((prev) => [...prev, ...fetched]);
+      setMore(hasMore);
+    } catch (e) {
+      setLogErr("Could not load older entries: " + e.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
-  const actionOptions = Array.from(new Set(entries.map((e) => e.action))).sort();
-  const filtered = actionFilter === "all" ? entries : entries.filter((e) => e.action === actionFilter);
+  const applySearch = (e) => {
+    e.preventDefault();
+    setApplied({ who: who.trim(), search: search.trim() });
+  };
+  const clearSearch = () => { setWho(""); setSearch(""); setApplied({ who: "", search: "" }); };
+  const actionOptions = Object.keys(BANK_ACTIVITY_ACTION_LABELS)
+    .sort((x, y) => bankActivityActionLabel(x).localeCompare(bankActivityActionLabel(y)));
+  const filtering = view !== "all" || actionFilter !== "all" || applied.who || applied.search;
 
   return (
     <div className="audit-panel animate-fade-in">
-      <div className="audit-toolbar">
+      <div className="audit-views" role="tablist" aria-label="Audit views">
+        {AUDIT_VIEWS.map((v) => (
+          <button key={v.id} type="button" role="tab" aria-selected={view === v.id}
+            className={`audit-view${view === v.id ? " is-active" : ""}${v.id === "removed" ? " is-removed" : ""}`}
+            onClick={() => { setView(v.id); setActionFilter("all"); }}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+      <form className="audit-toolbar" onSubmit={applySearch}>
         <div className="audit-toolbar-filter">
           <Filter size={13} />
-          <select className="advisor-filter-select" value={actionFilter} onChange={(e) => setActionFilter(e.target.value)}>
+          <select className="advisor-filter-select" value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} aria-label="Action">
             <option value="all">All actions</option>
             {actionOptions.map((a) => <option key={a} value={a}>{bankActivityActionLabel(a)}</option>)}
           </select>
+          <input className="audit-input" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Who (e.g. Sainath)" aria-label="Who did it" />
+          <input className="audit-input audit-input--wide" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Student or lender name" aria-label="Student or lender" />
+          <button type="submit" className="btn btn-secondary btn-sm"><Search size={13} /> Search</button>
+          {(applied.who || applied.search) && <button type="button" className="btn btn-secondary btn-sm" onClick={clearSearch}><X size={13} /> Clear</button>}
         </div>
-        <button className="btn btn-secondary btn-sm" onClick={load} disabled={loading}>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={load} disabled={loading}>
           <RefreshCw size={13} className={loading ? "spin" : ""} />
           <span className="btn-label">Refresh</span>
         </button>
-      </div>
+      </form>
 
       {logErr && (
         <div className="admin-error animate-fade-in">
           <AlertCircle size={15} />{logErr}
-          <button className="close-err" onClick={() => setLogErr("")}><X size={13} /></button>
+          <button type="button" className="close-err" onClick={() => setLogErr("")}><X size={13} /></button>
         </div>
       )}
 
@@ -5577,36 +5640,55 @@ function AuditLogSection({ students, bankers, onOpenStudent }) {
           <div className="loading-dots"><span /><span /><span /></div>
           Loading audit trail…
         </div>
-      ) : filtered.length === 0 ? (
+      ) : entries.length === 0 ? (
         <div className="admin-empty">
           <div className="admin-empty-icon"><History size={28} /></div>
-          <h3>No activity recorded yet</h3>
-          <p>Logins, loan status changes, and account management actions will show up here.</p>
+          <h3>{filtering ? "Nothing matches" : "No activity recorded yet"}</h3>
+          <p>{filtering ? "Try another view, action or name. Every entry ever recorded is searched." : "Logins, loan status changes, and account management actions will show up here."}</p>
         </div>
       ) : (
         <div className="audit-table">
-          <div className="audit-row audit-row--head">
+          <div className="audit-row audit-row--head audit-row--5">
             <span>Action</span>
-            <span>Actor</span>
-            <span>Target</span>
+            <span>Who</span>
+            <span>Student</span>
+            <span>Lender</span>
             <span>When</span>
           </div>
-          {filtered.map((e) => (
-            <button type="button" className="audit-row audit-row--button" key={e.id} onClick={() => setOpenEntry(e)}>
-              <span className="audit-action">
-                <span className={`audit-dot audit-dot--${e.action.split(".")[0]}`} />
-                {bankActivityActionLabel(e.action)}
-              </span>
-              <span className="audit-actor">
-                {e.actor}
-                {e.role && <span className="audit-role-pill">{e.role}</span>}
-              </span>
-              <span className="audit-target" title={e.target}>{e.target ? displayName(e.target) : "—"}</span>
-              <span className="audit-time">
-                {new Date(e.ts).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-              </span>
-            </button>
-          ))}
+          {entries.map((e) => {
+            const removed = e.action === "banker_access.revoke";
+            const banker = e.details?.banker;
+            const ctx = e.context || {};
+            return (
+              <button type="button" className={`audit-row audit-row--5 audit-row--button${removed ? " is-removed" : ""}`} key={e.id} onClick={() => setOpenEntry(e)}>
+                <span className="audit-action">
+                  <span className={`audit-dot audit-dot--${removed ? "removed" : e.action.split(".")[0]}`} />
+                  <span>
+                    {bankActivityActionLabel(e.action)}
+                    {removed && ctx.grantedBy && (
+                      <span className="audit-sub">Undid access {ctx.grantedBy} {ctx.requestedBy ? "approved" : "granted"} on {shortWhen(ctx.grantedAt)}</span>
+                    )}
+                  </span>
+                </span>
+                <span className="audit-actor">
+                  {e.actor}
+                  {e.role && <span className="audit-role-pill">{e.role}</span>}
+                </span>
+                <span className="audit-target" title={e.target}>{e.target ? displayName(e.target) : "—"}</span>
+                <span className="audit-lender">
+                  {banker ? <>{banker}{ctx.bank && <span className="audit-bank">{ctx.bank}</span>}</> : "—"}
+                </span>
+                <span className="audit-time">{shortWhen(e.ts)}</span>
+              </button>
+            );
+          })}
+          {more && (
+            <div className="audit-more">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? <RefreshCw size={13} className="spin" /> : <History size={13} />} Load older entries
+              </button>
+            </div>
+          )}
         </div>
       )}
       {openEntry && (
