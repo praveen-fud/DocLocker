@@ -116,7 +116,7 @@ const isSubmitted = (s) => Boolean(s?.applicationSubmittedAt) || Boolean(s?.loan
 const STAFF_FIELDS = ["loanStatus", "loanRemark", "loanStatusUpdatedAt", "loanDisbursement", "advisor", "applicationSubmittedAt", "sanctionLetter"];
 
 export default function Portal() {
-  const { student, setStudent, clearStudent, logoutAdmin } = useStudent();
+  const { student, setStudent, clearStudent } = useStudent();
   const navigate = useNavigate();
   // dashboard views: home | documents | application | activity | help
   const [view, setView]                     = useState("home");
@@ -176,9 +176,10 @@ export default function Portal() {
   // A full page load to the home page: it gets past this route's guard
   // (which would otherwise bounce to the sign-in page) and drops every
   // piece of student data still held in memory.
+  // Only the student's own session: a staff member or lender signed in on
+  // the same browser stays signed in.
   const signOut = () => {
     clearStudent();
-    logoutAdmin();
     window.location.replace("/");
   };
   const signOutRef = useRef(signOut);

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { peekSessionNotice, clearSessionNotice } from "../../utils/sessionGuard";
 import {
   Eye,
   EyeOff,
@@ -100,7 +101,9 @@ export default function AdminLogin() {
   const [showSetupPass, setShowSetupPass] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  // Sent here because a session ended: say why (utils/sessionGuard.js).
+  const [error, setError] = useState(peekSessionNotice);
+  useEffect(() => { clearSessionNotice(); }, []);
 
   const { loginAdmin } = useStudent();
   const navigate = useNavigate();

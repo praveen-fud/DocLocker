@@ -2,6 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Analytics } from '@vercel/analytics/react'
 import App from './App.jsx'
+import { installSessionGuard } from './utils/sessionGuard'
+
+// A lost or expired staff / lender session signs out cleanly (utils/sessionGuard.js).
+installSessionGuard()
 
 // Vercel Web Analytics counts page views only. Query strings and #fragments
 // are dropped first, so nothing a page was opened with is sent along.

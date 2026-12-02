@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { clearApplicantToken } from "../utils/applicantApi";
+import { SESSION_ENDED_EVENT, endStaffSession } from "../utils/sessionGuard";
 
 const StudentContext = createContext(null);
 
@@ -176,6 +177,37 @@ export function StudentProvider({ children }) {
     localStorage.removeItem("abroad_admin_session");
     localStorage.removeItem("abroad_admin");
   };
+
+  // The session can end outside this page: the server says it's over (a
+  // 401 — utils/sessionGuard.js), it's signed out or replaced in another
+  // tab, or it expired while the tab sat in the background. Any of these
+  // signs this tab out too, so the guards send it to the sign-in page
+  // instead of leaving a page whose every request fails.
+  const logoutRef = useRef(logoutAdmin);
+  useEffect(() => { logoutRef.current = logoutAdmin; });
+  const isAdminRef = useRef(isAdmin);
+  useEffect(() => { isAdminRef.current = isAdmin; }, [isAdmin]);
+  useEffect(() => {
+    const onEnded = () => logoutRef.current();
+    const onStorage = (e) => {
+      if (e.key !== "abroad_admin_session" || !isAdminRef.current) return;
+      if (!e.newValue) endStaffSession("You signed out in another tab. Please sign in again.");
+      else if (JSON.parse(e.newValue || "{}").token !== JSON.parse(e.oldValue || "{}").token) window.location.reload();
+    };
+    const onReturn = () => {
+      if (document.visibilityState === "visible" && isAdminRef.current && !isAdminSessionValid()) endStaffSession();
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, onEnded);
+    window.addEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      window.removeEventListener(SESSION_ENDED_EVENT, onEnded);
+      window.removeEventListener("storage", onStorage);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
+  }, []);
 
   const checkAdminSession = () => {
     if (isAdmin && !isAdminSessionValid()) {
