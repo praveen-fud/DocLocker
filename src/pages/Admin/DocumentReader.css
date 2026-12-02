@@ -62,7 +62,7 @@
 .docr-btn:hover { border-color: var(--border-accent); color: var(--primary); }
 
 /* ── 1. Document types ── */
-.docr-type-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.docr-type-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .docr-type-tile {
   position: relative;
   min-width: 0;
@@ -447,3 +447,18 @@
   .docr-field { padding: 10px 12px; }
   .docr-field-value { font-size: 13.5px; }
 }
+
+/* Bank statement: the locked-PDF password (sent with the read, never kept) */
+.docr-password { display: flex; flex-direction: column; gap: 6px; }
+.docr-password-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.docr-password-input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.docr-password-input:focus { outline: none; border-color: var(--primary); box-shadow: var(--docr-ring); }

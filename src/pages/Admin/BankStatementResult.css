@@ -1,0 +1,67 @@
+/* Bank statement result (BankStatementResult.jsx) */
+.bks { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+.bks-account { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-raised); }
+.bks-account-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--primary-tint); color: var(--primary); }
+.bks-account-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 200px; }
+.bks-account-main strong { font-size: 15px; color: var(--text-primary); overflow-wrap: anywhere; }
+.bks-account-main span { font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.bks-account-period { display: flex; flex-direction: column; gap: 2px; text-align: right; }
+.bks-account-period span { font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
+.bks-account-period strong { font-size: 13.5px; color: var(--text-primary); }
+
+.bks-risk { display: flex; gap: 12px; padding: 14px; border: 1px solid; border-radius: 14px; }
+.bks-risk strong { font-size: 15px; color: var(--text-primary); }
+.bks-risk p { margin: 2px 0 0; font-size: 13px; color: var(--text-secondary); }
+.bks-risk-icon { flex: none; margin-top: 1px; }
+.bks-risk.is-low { border-color: rgba(22, 163, 74, 0.25); background: var(--success-bg); }
+.bks-risk.is-low .bks-risk-icon { color: var(--success); }
+.bks-risk.is-medium { border-color: rgba(217, 119, 6, 0.3); background: var(--warning-bg); }
+.bks-risk.is-medium .bks-risk-icon { color: var(--warning); }
+.bks-risk.is-high { border-color: rgba(220, 38, 38, 0.3); background: var(--danger-bg); }
+.bks-risk.is-high .bks-risk-icon { color: var(--danger); }
+.bks-flags { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.bks-flags li { display: flex; align-items: flex-start; gap: 6px; }
+.bks-flags li svg { flex: none; margin-top: 2px; color: var(--danger); }
+.bks-flags.is-review { font-weight: 500; color: var(--text-secondary); }
+
+.bks-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.bks-figure { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 12px; border: 1px solid var(--border-dim); border-radius: 12px; background: var(--bg-surface); }
+.bks-figure dt { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.bks-figure dd { margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bks-figure span { font-size: 12px; line-height: 1.35; color: var(--text-secondary); }
+.bks-figure.is-green dd { color: var(--success-text); }
+.bks-figure.is-gold dd { color: var(--warning-text); }
+.bks-figure.is-red { border-color: rgba(220, 38, 38, 0.25); background: var(--danger-bg); }
+.bks-figure.is-red dd { color: var(--danger); }
+
+.bks-fineprint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.bks-check { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; }
+.bks-check svg { flex: none; margin-top: 1px; }
+.bks-check.is-ok { background: var(--success-bg); color: var(--success-text); }
+.bks-check.is-warn { background: var(--warning-bg); color: var(--warning-text); }
+
+.bks-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bks-section h4 { margin: 6px 0 0; font-family: var(--font-display); font-size: 14.5px; font-weight: 700; color: var(--text-primary); }
+.bks-empty { margin: 0; font-size: 13px; color: var(--text-muted); }
+.bks-table-wrap { overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: 12px; }
+.bks-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bks-table th { padding: 9px 12px; background: var(--bg-raised); font-size: 11.5px; font-weight: 700; text-align: left; color: var(--text-muted); white-space: nowrap; }
+.bks-table td { padding: 9px 12px; border-top: 1px solid var(--border-dim); color: var(--text-primary); vertical-align: top; }
+.bks-table .is-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bks-table td.is-neg { color: var(--danger); font-weight: 700; }
+.bks-table tr.is-muted td { color: var(--text-muted); }
+.bks-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--bg-hover); font-size: 11px; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+.bks-badge.is-in { background: var(--primary-tint); color: var(--primary); }
+.bks-miss { color: var(--danger); font-size: 12px; white-space: normal; }
+
+.bks-problem { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border-radius: 14px; }
+.bks-problem p { margin: 0; font-size: 14px; font-weight: 600; }
+.bks-problem.is-locked { background: var(--warning-bg); color: var(--warning-text); }
+.bks-problem.is-wrong { background: var(--danger-bg); color: var(--danger); }
+
+@media (max-width: 1100px) { .bks-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) {
+  .bks-figures { grid-template-columns: minmax(0, 1fr); }
+  .bks-account-period { text-align: left; }
+}

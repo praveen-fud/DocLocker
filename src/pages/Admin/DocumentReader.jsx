@@ -22,8 +22,11 @@ import {
   ShieldCheck,
   ListChecks,
   ScanLine,
+  Landmark,
+  KeyRound,
 } from "lucide-react";
-import { extractDocument } from "../../utils/driveApi";
+import { extractDocument, extractDocumentInBackground } from "../../utils/driveApi";
+import BankStatementResult from "./BankStatementResult";
 import "./DocumentReader.css";
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -74,6 +77,18 @@ const DOC_TYPES = [
     filesHint: "Up to 4 files",
     accept: ".pdf,.jpg,.jpeg,.png,.tiff,.tif,.bmp,.webp",
   },
+  {
+    id: "bank_statement",
+    label: "Bank Statement",
+    hint: "About 6 months, any bank",
+    icon: Landmark,
+    maxFiles: 4,
+    filesHint: "Up to 4 files",
+    accept: ".pdf,.jpg,.jpeg,.png,.tiff,.tif,.bmp,.webp",
+    // Read as a background job: a scan can take minutes (driveApi.js)
+    background: true,
+    timing: "Digital PDFs: under a second · scans: 3–6 seconds a page",
+  },
 ];
 
 // What the reader checks on each type, in plain words. Mirrors the
@@ -84,6 +99,7 @@ const TYPE_CHECKS = {
   passport: ["Photo page and address page", "MRZ check digits verified", "Issue and expiry dates", "Parents' and spouse's names"],
   aadhaar: ["Front and back of the card", "Aadhaar number check digit", "Address and PIN code", "Full number only with consent"],
   pan: ["PAN number and holder type", "Surname letter matched to the PAN", "Name and father's name", "Date of birth"],
+  bank_statement: ["Salary and other regular income", "Every running loan and its EMI", "FOIR, money left each month and red flags", "Running balance checked row by row"],
 };
 
 // Grid order per type, plus the one long free-text field (if any) that
@@ -98,6 +114,8 @@ const FIELD_KEYS = {
     "father_name", "mother_name", "spouse_name"], wide: "address" },
   aadhaar: { grid: ["aadhaar_number", "name", "date_of_birth", "gender", "care_of", "relation", "pincode"], wide: "address" },
   pan: { grid: ["pan_number", "name", "father_name", "date_of_birth"] },
+  bank_statement: { grid: ["account_holder", "account_bank", "period_from", "avg_monthly_income",
+    "monthly_emi_obligation", "foir", "avg_monthly_surplus", "risk"] },
 };
 const fieldKeysFor = (kind) => {
   const k = FIELD_KEYS[kind] || FIELD_KEYS.pan;
@@ -122,6 +140,9 @@ const FIELD_LABELS = {
   pan_number: "PAN Number",
   roll_number: "Roll Number", school: "School", exam: "Examination",
   appearance: "Appeared As", result_type: "Result Type", subjects: "Subjects",
+  account_holder: "Account Holder", account_bank: "Bank", period_from: "Statement Period",
+  avg_monthly_income: "Monthly Income", monthly_emi_obligation: "EMIs per Month (each loan)",
+  foir: "FOIR", avg_monthly_surplus: "Money Left Each Month", risk: "Risk and Red Flags",
 };
 
 function labelFor(key) {
@@ -459,6 +480,9 @@ export default function DocumentReader() {
   const [docType, setDocType] = useState("certificate");
   const [files, setFiles] = useState([]);
   const [consent, setConsent] = useState(false);
+  // A locked bank statement's PDF password: sent with the read, never kept.
+  const [password, setPassword] = useState("");
+  const passwordRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -483,6 +507,7 @@ export default function DocumentReader() {
     setError("");
     setResult(null);
     setConsent(false);
+    setPassword("");
   };
 
   const addFiles = (fileList) => {
@@ -514,8 +539,12 @@ export default function DocumentReader() {
     setLoading(true);
     setElapsed(0);
     try {
-      const r = await extractDocument(docType, files, { consent: docType === "aadhaar" && consent });
+      const r = activeType.background
+        ? await extractDocumentInBackground(docType, files, { password })
+        : await extractDocument(docType, files, { consent: docType === "aadhaar" && consent });
       setResult(r);
+      // Locked PDF: the result says so; take them straight to the password.
+      if (r?.flat?.document_type === "password_protected") setTimeout(() => passwordRef.current?.focus(), 0);
     } catch (e) {
       setError(e.message || "Extraction failed. Please try again.");
     } finally {
@@ -527,6 +556,7 @@ export default function DocumentReader() {
     setResult(null);
     setError("");
     setFiles([]);
+    setPassword("");
     setShowDetail(false);
   };
 
@@ -625,6 +655,21 @@ export default function DocumentReader() {
             </label>
           )}
 
+          {docType === "bank_statement" && (
+            <label className="docr-password">
+              <span className="docr-password-label"><KeyRound size={13} aria-hidden="true" /> PDF password</span>
+              <input
+                ref={passwordRef}
+                type="password"
+                className="docr-password-input"
+                placeholder="Only if the statement is locked"
+                autoComplete="off"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+          )}
+
           {error && (
             <div className="docr-error" role="alert">
               <AlertCircle size={14} />
@@ -635,7 +680,7 @@ export default function DocumentReader() {
           <button type="button" className="adm-btn adm-btn--primary docr-extract-btn" onClick={handleExtract} disabled={loading || files.length === 0}>
             {loading ? <><RefreshCw size={15} className="spin" /> Reading… {elapsed}s</> : <><ScanSearch size={16} /> Read {activeType.label}</>}
           </button>
-          <p className="docr-timing-note"><Timer size={12} /> Usually 3–15 seconds per document</p>
+          <p className="docr-timing-note"><Timer size={12} /> {activeType.timing || "Usually 3–15 seconds per document"}</p>
 
           <div className="docr-checks">
             <p className="docr-checks-title"><ListChecks size={14} aria-hidden="true" /> What we check on a {activeType.label}</p>
@@ -680,7 +725,11 @@ export default function DocumentReader() {
             <div className="docr-empty docr-empty--loading">
               <span className="docr-scan" aria-hidden="true"><span className="docr-scan-doc"><i /><i /><i /><i /></span><span className="docr-scan-line" /></span>
               <h3>Reading the {activeType.label.toLowerCase()}…</h3>
-              <p>{elapsed}s so far. Certificates and large passport scans take the longest.</p>
+              <p>
+                {activeType.background
+                  ? `${elapsed >= 60 ? `${Math.floor(elapsed / 60)} min ${elapsed % 60}s` : `${elapsed}s`} so far. A scanned statement takes 3–6 seconds a page, so a long one can take several minutes — you can keep working on this page.`
+                  : `${elapsed}s so far. Certificates and large passport scans take the longest.`}
+              </p>
             </div>
           )}
 
@@ -696,6 +745,7 @@ export default function DocumentReader() {
                 </div>
               </div>
 
+              {kind === "bank_statement" ? <BankStatementResult result={result} /> : (<>
               <dl className="docr-stats">
                 {resultStats.map((st) => (
                   <div key={st.key} className={`docr-stat is-${st.tone}`}>
@@ -718,6 +768,7 @@ export default function DocumentReader() {
                   {showDetail && <FieldDetailTable fields={result.full.fields} />}
                 </div>
               )}
+              </>)}
             </div>
           )}
         </section>

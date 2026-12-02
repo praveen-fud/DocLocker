@@ -351,6 +351,48 @@ export async function extractDocument(docType, files, { consent } = {}) {
   return data.result;
 }
 
+// Bank statements can take many minutes to read, so they run as a job: start
+// it, then ask for the result until it's ready (onTick gets the seconds so
+// far). password: a locked PDF's password — sent once, never stored here.
+export async function extractDocumentInBackground(docType, files, { password, onTick } = {}) {
+  const formData = new FormData();
+  formData.append('doc_type', docType);
+  if (password) formData.append('password', password);
+  files.forEach((f) => formData.append('files', f));
+
+  const res = await fetch(`${API_URL}/api/document-reader/jobs`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: formData,
+    signal: AbortSignal.timeout(5 * 60 * 1000), // uploading up to 4 × 25 MB
+  });
+  const started = await res.json().catch(() => ({}));
+  if (!started.success) throw new Error(started.error || 'Could not start reading the document');
+
+  const deadline = Date.now() + 20 * 60 * 1000;
+  let misses = 0;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 3000));
+    let data;
+    try {
+      const poll = await fetch(`${API_URL}/api/document-reader/jobs/${encodeURIComponent(started.jobId)}`, {
+        headers: getAuthHeaders(),
+        signal: AbortSignal.timeout(20000),
+      });
+      data = await poll.json();
+      misses = 0;
+    } catch {
+      // A dropped connection mid-read: keep asking for a while.
+      if (++misses >= 10) throw new Error('Lost touch with the server while reading. Please try again.');
+      continue;
+    }
+    if (!data.success) throw new Error(data.error || 'Extraction failed');
+    if (data.status === 'done') return data.result;
+    onTick?.(data.seconds);
+  }
+  throw new Error('Reading took too long. Try a clearer copy or fewer pages.');
+}
+
 // ── Audit log (superadmin only) ────────────────────────────────────────────────
 export async function getAuditLog({ action, actor, limit } = {}) {
   const params = {};
