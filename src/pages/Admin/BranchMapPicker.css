@@ -1,0 +1,45 @@
+/* Branch location picker (BranchMapPicker.jsx) */
+.bmp { display: flex; flex-direction: column; gap: 10px; grid-column: 1 / -1; }
+.bmp-search { position: relative; display: flex; gap: 8px; align-items: center; }
+.bmp-search-icon { position: absolute; left: 12px; color: var(--text-muted); pointer-events: none; }
+.bmp-input { flex: 1; padding-left: 34px; }
+.bmp-results { display: flex; flex-direction: column; gap: 4px; max-height: 210px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface); }
+.bmp-result { display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; font: inherit; text-align: left; color: var(--text-primary); cursor: pointer; }
+.bmp-result:hover, .bmp-result:focus-visible { background: var(--primary-tint); outline: none; }
+.bmp-result svg { flex: none; margin-top: 2px; color: var(--primary); }
+.bmp-result span { display: flex; flex-direction: column; min-width: 0; }
+.bmp-result strong { font-size: 13px; }
+.bmp-result small { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.bmp-map-wrap { position: relative; }
+.bmp-map { height: 280px; border: 1px solid var(--border-subtle); border-radius: 12px; overflow: hidden; background: #e8eef7; }
+.bmp-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; background: rgba(243, 245, 251, 0.85); font-size: 13px; color: var(--text-secondary); }
+.bmp-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 12px; color: var(--text-muted); }
+.bmp-gmaps { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--primary); text-decoration: none; }
+.bmp-gmaps:hover { text-decoration: underline; }
+
+/* The pin: drawn in CSS, no image files to bundle */
+.bmp-pin { background: transparent; border: 0; }
+.bmp-pin span {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border: 3px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--primary, #2448c9);
+  transform: rotate(-45deg);
+  box-shadow: 0 4px 10px rgba(11, 30, 74, 0.35);
+}
+
+@media (max-width: 640px) { .bmp-map { height: 240px; } }
+
+/* Google picker: the chosen branch's listing */
+.bmp-busy { position: absolute; right: 12px; color: var(--primary); }
+.bmp-card { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--border-accent); border-radius: 12px; background: var(--primary-tint-strong, #f5f7ff); }
+.bmp-card strong { font-size: 14px; color: var(--text-primary); }
+.bmp-card-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--text-secondary); }
+.bmp-card-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.bmp-card-meta svg { color: var(--gold, #f2a623); }
+.bmp-card-warn { color: var(--danger); font-weight: 700; }
+.bmp-card-addr { font-size: 12.5px; color: var(--text-muted); }

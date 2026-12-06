@@ -12,6 +12,8 @@ import BrandLogo from "../../components/BrandLogo/BrandLogo";
 import CountUp from "../../components/CountUp/CountUp";
 import { getBankLogo } from "../../utils/bankOptions";
 import { getApplicationId } from "../../utils/applicationId";
+import LenderKycGate from "./LenderKycGate";
+import { fetchLenderProfile } from "../../utils/lenderKyc";
 import "./BankerPortal.css";
 
 const LOAN_STATUS_CONFIG = {
@@ -298,6 +300,9 @@ export default function BankerPortal() {
   const [openStudent, setOpenStudent] = useState(null);
   const [groups, setGroups] = useState({});
   const [groupsLoading, setGroupsLoading] = useState(false);
+  // "checking" → "needed" (fill in KYC first) or "ok" (student files open).
+  // The server enforces the same rule; this just shows the right screen.
+  const [kycState, setKycState] = useState("checking");
   const [groupsError, setGroupsError] = useState("");
   const [previewFile, setPreviewFile] = useState(null);
   const [navOpen, setNavOpen] = useState(false);
@@ -454,18 +459,29 @@ export default function BankerPortal() {
       const fetched = await getAllStudentsFromDrive();
       setStudents(fetched || []);
     } catch (e) {
+      if (/complete your details/i.test(e.message || "")) { setKycState("needed"); return; }
       setError("Could not load students: " + e.message);
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // First, is this lender's KYC complete?
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin) return undefined;
+    let cancelled = false;
+    fetchLenderProfile("me")
+      .then((r) => { if (!cancelled) setKycState(r.success && !r.kyc?.complete ? "needed" : "ok"); })
+      .catch(() => { if (!cancelled) setKycState("ok"); }); // the server still guards the files
+    return () => { cancelled = true; };
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || kycState !== "ok") return;
     // Load on open — loadStudents sets state as part of an async fetch.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStudents();
-  }, [isAdmin, loadStudents]);
+  }, [isAdmin, kycState, loadStudents]);
 
   const handleOpenStudent = async (student) => {
     if (openStudent?.name === student.name) {
@@ -609,6 +625,9 @@ export default function BankerPortal() {
 
       {/* ── Main ── */}
       <main className="bk-main" id="bk-main">
+        {kycState === "needed" ? (
+          <LenderKycGate onComplete={() => setKycState("ok")} onSignOut={handleSignOut} />
+        ) : (<>
         <header className="bk-head">
           <div className="bk-head-text">
             <h1 className="bk-title">Assigned Students</h1>
@@ -738,6 +757,7 @@ export default function BankerPortal() {
             </table>
           )}
         </section>
+        </>)}
       </main>
 
       {openRecord && (

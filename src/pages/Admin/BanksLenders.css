@@ -674,3 +674,46 @@
   .bl-seg-btn { flex: 1; justify-content: center; padding: 0 6px; }
   .bl-form-actions > .adm-btn { flex: 1; }
 }
+
+/* Add / edit loan officer: a pop-up over the lenders page */
+.bl-modal-backdrop { align-items: flex-start; overflow-y: auto; }
+.bl-modal {
+  position: relative;
+  width: min(1060px, 100%);
+  max-height: calc(100dvh - 48px);
+  margin: auto 0;
+  padding: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  background: var(--bg-page, #f3f5fb);
+  box-shadow: 0 30px 80px -20px rgba(11, 30, 74, 0.45);
+}
+.bl-modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.bl-modal-close:hover { color: var(--primary); border-color: var(--border-accent); }
+.bl-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); }
+.bl-formwrap--modal { grid-template-columns: minmax(0, 1fr) 280px; }
+.bl-formwrap--modal .bl-form-head { padding-right: 44px; }
+.bl-formwrap--modal .bl-explain { position: sticky; top: 0; }
+@media (max-width: 900px) {
+  .bl-formwrap--modal { grid-template-columns: minmax(0, 1fr); }
+  .bl-formwrap--modal .bl-explain { position: static; }
+}
+@media (max-width: 640px) {
+  .bl-modal-backdrop { padding: 0; }
+  .bl-modal { max-height: 100dvh; min-height: 100dvh; padding: 10px; border-radius: 0; }
+}

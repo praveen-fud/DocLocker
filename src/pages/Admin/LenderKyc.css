@@ -1,0 +1,43 @@
+/* Lender KYC on the add / edit lender form (LenderKyc.jsx) */
+.lk { display: flex; flex-direction: column; gap: 14px; }
+.lk-group { margin: 0; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-raised); min-width: 0; }
+.lk-group > legend { padding: 0 6px; font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.lk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.lk-wide { grid-column: 1 / -1; }
+.lk-textarea { height: auto; min-height: 60px; padding: 10px 12px; line-height: 1.45; resize: vertical; }
+.lk-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.lk-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 14px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-surface); font: inherit; font-size: 13px; font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.lk-chip[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary); }
+.lk-chip:focus-visible, .lk-icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); }
+
+.lk-docs { display: flex; flex-direction: column; gap: 10px; }
+.lk-kyc { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; }
+.lk-kyc svg { flex: none; margin-top: 1px; }
+.lk-kyc.is-ok { background: var(--success-bg); color: var(--success-text); }
+.lk-kyc.is-missing { background: var(--warning-bg); color: var(--warning-text); }
+.lk-doclist { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.lk-doc { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-dim); border-radius: 10px; background: var(--bg-surface); min-width: 0; }
+.lk-doc-icon { flex: none; color: var(--primary); }
+.lk-doc-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.lk-doc-text strong { font-size: 13px; color: var(--text-primary); }
+.lk-doc-text span { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.lk-icon-btn { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.lk-icon-btn:hover { background: var(--bg-hover); color: var(--primary); }
+.lk-icon-btn.is-danger:hover { color: var(--danger); }
+.lk-upload { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.lk-kind { flex: 1 1 200px; width: auto; }
+.lk-fine { margin: 0; font-size: 11.5px; color: var(--text-muted); }
+
+/* Officer list: KYC badge and branch line */
+.bl-kyc-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; vertical-align: 1px; }
+.bl-kyc-badge.is-ok { background: var(--success-bg); color: var(--success-text); }
+.bl-kyc-badge.is-missing { background: var(--warning-bg); color: var(--warning-text); }
+
+@media (max-width: 640px) { .lk-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Branch: find it on the map */
+.lk-maprow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.lk-mapbtn { flex: none; }
+.lk-pin { font-size: 12.5px; color: var(--text-muted); }
+.lk-pin.is-set { font-weight: 600; color: var(--success-text); }
+.lk-group .bmp { margin-bottom: 12px; }

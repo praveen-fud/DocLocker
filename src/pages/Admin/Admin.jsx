@@ -82,6 +82,10 @@ import { extractPersonalAutoFill, extractCoApplicantAutoFill, getDocSourceLabel 
 import useFileObjectUrl from "../../hooks/useFileObjectUrl";
 import { DOCUMENT_SCHEMA, CO_APPLICANT_SCHEMA, getTotalRequiredFields, coApplicantFields } from "../../context/schemas";
 import { BANK_OPTIONS, getBankLogo } from "../../utils/bankOptions";
+import { emptyProfile, profileProblem, fetchLenderProfile, saveLenderProfile, uploadLenderDocument, removeLenderDocument, openLenderDocument } from "../../utils/lenderKyc";
+import { LenderKycFields, LenderDocuments } from "./LenderKyc";
+import { LendersOverview, LendersDirectory } from "./LendersInsights";
+import { useLenderStats } from "../../utils/lenderStats";
 import { priorBanksOf } from "../../utils/previousLenders";
 import { assessLoanChance } from "../../utils/loanChance";
 import { LoanChanceCard, PriorLendersCard } from "./StudentOverview";
@@ -2247,6 +2251,40 @@ function storedCopy(student) {
   return meta;
 }
 
+// The add / edit loan officer form, as a pop-up over the lenders page.
+// Esc, the close button or a click outside closes it; focus starts on the
+// first field and returns to where it was.
+function LenderFormModal({ title, onClose, children }) {
+  const boxRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
+  useEffect(() => {
+    const opener = document.activeElement;
+    boxRef.current?.querySelector("select, input, textarea")?.focus();
+    const onKey = (e) => { if (e.key === "Escape") onCloseRef.current(); };
+    document.addEventListener("keydown", onKey);
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      opener?.focus?.();
+    };
+  }, []);
+  // Rendered at the dashboard root: inside the page, an animated (transformed)
+  // ancestor would pin the overlay to itself instead of the window. The root
+  // also carries the dashboard's colour tokens.
+  return createPortal(
+    <div className="modal-backdrop bl-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={boxRef} className="bl-modal animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
+        <button type="button" className="bl-modal-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        {children}
+      </div>
+    </div>,
+    document.querySelector(".admin-shell") || document.body,
+  );
+}
+
 function applyStaffUpload(student, sectionKey, fieldId, record) {
   const uploads = { ...(student.uploads || {}) };
   const section = { ...(uploads[sectionKey] || {}) };
@@ -3743,6 +3781,9 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
   const [addShowPass, setAddShowPass] = useState(false);
   const [addMsg, setAddMsg] = useState(null);
   const [addLoading, setAddLoading] = useState(false);
+  // KYC: the lender contact's details, and documents to upload once created
+  const [addProfile, setAddProfile] = useState(emptyProfile);
+  const [addDocs, setAddDocs] = useState([]);
 
   // Edit form
   const [editBanker, setEditBanker] = useState(null);
@@ -3752,10 +3793,17 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
   const [editShowPass, setEditShowPass] = useState(false);
   const [editMsg, setEditMsg] = useState(null);
   const [editLoading, setEditLoading] = useState(false);
+  // KYC of the lender being edited: null while loading
+  const [editProfile, setEditProfile] = useState(null);
+  const [editDocs, setEditDocs] = useState([]);
+  const [editDocBusy, setEditDocBusy] = useState(false);
 
   // Delete
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+
+  // Loan officers: Overview (analytics) · Directory (contact cards) · Share files
+  const [view, setView] = useState("overview");
 
   // Officer list search
   const [officerSearch, setOfficerSearch] = useState("");
@@ -3801,7 +3849,6 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
   useEffect(() => { fetchRequests(); }, [fetchRequests]);
 
   // Derived: unique banks that have registered officers
-  const uniqueBanks = Array.from(new Set(allBankers.map((b) => b.bank).filter(Boolean))).sort();
 
   // Officers listed after the search
   const oq = officerSearch.trim().toLowerCase();
@@ -3910,15 +3957,29 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
     if (!addName.trim()) { setAddMsg({ type: "err", text: "Name is required." }); return; }
     if (!/^\S+@\S+\.\S{2,}$/.test(addEmail.trim())) { setAddMsg({ type: "err", text: "Enter their email — they sign in with it." }); return; }
     if (passwordProblem(addPass)) { setAddMsg({ type: "err", text: `Password: ${passwordProblem(addPass)}.` }); return; }
+    const kycProblem = profileProblem(addProfile);
+    if (kycProblem) { setAddMsg({ type: "err", text: kycProblem }); return; }
     setAddLoading(true); setAddMsg(null);
     try {
       const r = await callAPI("POST", "/api/admins", {
         name: addName.trim(), email: addEmail.trim(), role: "banker", password: addPass,
-        bank: addBank,
+        bank: addBank, profile: addProfile,
       });
       if (r.success) {
+        // The account exists now: upload the KYC documents chosen for it.
+        let failed = 0;
+        for (const d of addDocs) {
+          const up = await uploadLenderDocument(r.account.id, d.kind, d.file).catch(() => ({ success: false }));
+          if (!up.success) failed += 1;
+        }
+        if (failed) {
+          setAddMsg({ type: "err", text: `${addName.trim()} was added, but ${failed} document${failed === 1 ? "" : "s"} didn’t upload. Add ${failed === 1 ? "it" : "them"} from Edit.` });
+          await fetchBankers(); onBankersChanged?.();
+          setAddBank(""); setAddName(""); setAddPass(""); setAddEmail(""); setAddProfile(emptyProfile()); setAddDocs([]);
+          return;
+        }
         setAddMsg({ type: "ok", text: `${addName.trim()} added successfully.` });
-        setAddBank(""); setAddName(""); setAddPass(""); setAddEmail("");
+        setAddBank(""); setAddName(""); setAddPass(""); setAddEmail(""); setAddProfile(emptyProfile()); setAddDocs([]);
         await fetchBankers(); onBankersChanged?.();
         setTimeout(() => { setPanel("access"); setAddMsg(null); }, 1400);
       } else {
@@ -3933,8 +3994,14 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
     setEditLoading(true); setEditMsg(null);
     try {
       if (editPass && passwordProblem(editPass)) { setEditMsg({ type: "err", text: `Password: ${passwordProblem(editPass)}.` }); setEditLoading(false); return; }
+      const kycProblem = editProfile ? profileProblem(editProfile) : null;
+      if (kycProblem) { setEditMsg({ type: "err", text: kycProblem }); setEditLoading(false); return; }
       const r = await callAPI("PUT", `/api/admins/${editBanker.id}`, { bank: editBank, email: editEmail.trim() });
       if (!r.success) { setEditMsg({ type: "err", text: r.error || "Failed to update." }); setEditLoading(false); return; }
+      if (editProfile) {
+        const rk = await saveLenderProfile(editBanker.id, editProfile);
+        if (!rk.success) { setEditMsg({ type: "err", text: rk.error || "Couldn’t save the KYC details." }); setEditLoading(false); return; }
+      }
       if (editPass) {
         const rp = await callAPI("PUT", `/api/admins/${editBanker.id}/reset-password`, { newPassword: editPass });
         if (!rp.success) { setEditMsg({ type: "err", text: rp.error || "Failed to reset password." }); setEditLoading(false); return; }
@@ -3963,22 +4030,49 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
     setEditBanker(b); setEditBank(b.bank || ""); setEditEmail(b.email || "");
     setEditPass(""); setEditMsg(null); setPanel("edit");
     setSelectedName(b.name);
+    setEditProfile(null); setEditDocs([]);
+    fetchLenderProfile(b.id).then((r) => {
+      if (!r.success) { setEditMsg({ type: "err", text: r.error || "Couldn’t load the KYC details." }); setEditProfile(emptyProfile()); return; }
+      setEditProfile({ ...emptyProfile(), ...(r.profile || {}), products: { types: [], countries: "", courses: "", ...(r.profile?.products || {}) } });
+      setEditDocs(r.documents || []);
+    }).catch(() => setEditProfile(emptyProfile()));
   };
+
+  // Edit: documents change straight away (they don't wait for Save)
+  const addEditDoc = async (kind, file) => {
+    setEditDocBusy(true);
+    try {
+      const r = await uploadLenderDocument(editBanker.id, kind, file);
+      if (!r.success) return r.error || "Upload failed.";
+      setEditDocs((prev) => [...prev, r.document]);
+      fetchBankers();
+      return null;
+    } finally { setEditDocBusy(false); }
+  };
+  const removeEditDoc = async (doc) => {
+    if (!window.confirm(`Remove ${doc.name}?`)) return;
+    setEditDocBusy(true);
+    try {
+      const r = await removeLenderDocument(editBanker.id, doc.id);
+      if (r.success) { setEditDocs((prev) => prev.filter((d) => d.id !== doc.id)); fetchBankers(); }
+      else setEditMsg({ type: "err", text: r.error || "Couldn’t remove the document." });
+    } finally { setEditDocBusy(false); }
+  };
+  const openEditDoc = (doc, download) => openLenderDocument(editBanker.id, doc, { download })
+    .catch((e) => setEditMsg({ type: "err", text: e.message }));
 
   const openAdd = () => {
     setPanel("add"); setAddMsg(null);
-    setAddBank(""); setAddName(""); setAddPass(""); setAddEmail("");
+    setAddBank(""); setAddName(""); setAddPass(""); setAddEmail(""); setAddProfile(emptyProfile()); setAddDocs([]);
   };
 
   const officersTab = panel !== "requests";
+  const lenderStats = useLenderStats(allBankers, students, amountOf);
+  const shareWith = (b) => { setView("share"); setPanel("access"); setBankFilter(null); setSelectedName(b.name); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const adminLevel = isAdminLevel(adminRole);
   const firstName = (name) => (name || "").split(" ")[0] || name;
 
   // ── Headline figures ──
-  const sharedStudents = students.filter((s) => sharedWith(s).length > 0);
-  const notSharedCount = students.length - sharedStudents.length;
-  const approvedByLenders = sharedStudents.filter((s) => ["sanctioned", "disbursed"].includes(s.loanStatus));
-  const approvedValue = approvedByLenders.reduce((sum, s) => sum + amountOf(s), 0);
   // Bank-wise: each lender's officers, and the students those officers hold
   const lenders = [];
   for (const b of allBankers) {
@@ -4000,37 +4094,6 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
     setBankFilter(l.bank);
     if (!l.officers.some((o) => o.name === selectedName)) setSelectedName(l.officers[0]?.name || null);
   };
-  const officersWithFiles = allBankers.filter((b) => accessCount(b.name) > 0).length;
-  const oldestPending = pendingRequests.reduce((min, r) => (!min || r.requestedAt < min ? r.requestedAt : min), null);
-  const kpis = [
-    {
-      key: "lenders", label: "Lenders", value: uniqueBanks.length, icon: Building2, tone: "violet",
-      sub: lenders[0] ? `Most officers at ${lenders[0].bank}` : "No lenders yet",
-      open: () => {
-        setPanel("access"); setBankFilter(null);
-        document.getElementById("bl-lenders")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      },
-    },
-    {
-      key: "officers", label: "Loan officers", value: allBankers.length, icon: Landmark, tone: "teal",
-      sub: allBankers.length ? `${officersWithFiles} with files shared` : "No officers yet",
-      open: () => { setPanel("access"); setBankFilter(null); },
-    },
-    {
-      key: "shared", label: "Files shared with lenders", value: sharedStudents.length, icon: FileCheck2, tone: "blue",
-      sub: !students.length ? "No students yet" : notSharedCount ? `${notSharedCount} not shared yet` : "Every student is shared",
-      open: () => { setPanel("access"); setGrantFilter(notSharedCount ? "unshared" : "all"); },
-    },
-    {
-      key: "approved", label: "Approved by lenders", value: approvedByLenders.length, icon: BadgeCheck, tone: "green",
-      sub: approvedValue ? `${compactInr(approvedValue)} sanctioned` : "No sanctions yet", up: approvedByLenders.length > 0,
-    },
-    {
-      key: "requests", label: adminLevel ? "Requests to review" : "Your requests waiting", value: pendingRequests.length, icon: Hourglass, tone: "indigo",
-      sub: oldestPending ? `Oldest sent ${timeAgo(oldestPending)}` : "Nothing waiting",
-      open: () => setPanel("requests"),
-    },
-  ];
 
   // ── The selected officer ──
   const grantedInProcess = grantedStudents.filter((s) => s.loanStatus === "inprocess").length;
@@ -4083,27 +4146,6 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
 
   return (
     <div className="bl-page dh animate-fade-in">
-      {/* ── At a glance ───────────────────────────────────────── */}
-      <section className="dh-kpis dh-kpis--5 bl-kpis" aria-label="Lending at a glance">
-        {kpis.map((k) => {
-          const Icon = k.icon;
-          const Tag = k.open ? "button" : "div";
-          return (
-            <Tag key={k.key} {...(k.open ? { type: "button", onClick: k.open } : {})} className={`dh-kpi dh-tone-${k.tone}${k.open ? "" : " is-static"}`}>
-              <span className="dh-kpi-top">
-                <span className="dh-kpi-label">{k.label}</span>
-                <span className="dh-kpi-icon" aria-hidden="true"><Icon size={18} /></span>
-              </span>
-              <span className="dh-kpi-mid">
-                <span className="dh-kpi-value"><CountUp text={bankersLoading ? "–" : k.value} /></span>
-                {k.open && <ArrowUpRight size={16} className="dh-kpi-go" aria-hidden="true" />}
-              </span>
-              <span className={`dh-kpi-sub${k.up ? " is-up" : ""}`}>{bankersLoading ? "Loading…" : k.sub}</span>
-            </Tag>
-          );
-        })}
-      </section>
-
       {/* ── Tabs + primary action ─────────────────────────────── */}
       <div className="bl-bar">
         <div className="bl-tabs" role="tablist" aria-label="Banks & lenders">
@@ -4133,6 +4175,33 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
         </button>
       </div>
 
+      {officersTab && (
+        <div className="li-views" role="tablist" aria-label="Loan officers">
+          {[["overview", "Overview", BarChart3], ["directory", "Directory", Users], ["share", "Share files", Send]].map(([id, label, Icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={view === id} className={`li-view${view === id ? " is-active" : ""}`} onClick={() => setView(id)}>
+              <Icon size={15} aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {officersTab && view === "overview" && (
+        <LendersOverview
+          bankers={allBankers}
+          stats={lenderStats}
+          compactInr={compactInr}
+          onEdit={openEdit}
+          onOpenDirectory={() => setView("directory")}
+          onOpenRequests={() => setPanel("requests")}
+          pendingRequests={pendingRequests.length}
+        />
+      )}
+      {officersTab && view === "directory" && (
+        <LendersDirectory bankers={allBankers} stats={lenderStats} compactInr={compactInr} onEdit={openEdit} onShare={shareWith} />
+      )}
+
+      {/* Share files: kept mounted (hidden) so the add / edit pop-up works from every view */}
+      <div hidden={!officersTab || view !== "share"} className="li-share">
       {/* ── Bank-wise: who works at each lender ──────────────────── */}
       {officersTab && lenders.length > 0 && (
         <section id="bl-lenders" className="bl-card bl-lenders" aria-labelledby="bl-lenders-title">
@@ -4242,8 +4311,13 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
                             >
                               <span className={`bl-avatar avatar-${getAvatarVariant(b.name)}`} aria-hidden="true">{getInitials(b.name)}</span>
                               <span className="bl-officer-text">
-                                <span className="bl-officer-name">{b.name}</span>
-                                <span className="bl-officer-bank">{b.email || "No email saved"}</span>
+                                <span className="bl-officer-name">
+                                  {b.profile?.contactName || b.name}
+                                  <span className={`bl-kyc-badge ${b.kyc?.complete ? "is-ok" : "is-missing"}`}>{b.kyc?.complete ? "KYC" : "KYC incomplete"}</span>
+                                </span>
+                                <span className="bl-officer-bank">
+                                  {[b.profile?.designation, [b.profile?.branchName, b.profile?.city].filter(Boolean).join(", ")].filter(Boolean).join(" · ") || b.email || "No email saved"}
+                                </span>
                               </span>
                               <span className={`bl-officer-count${count ? "" : " is-zero"}`} title={`${count} student${count !== 1 ? "s" : ""} shared`}>
                                 {count} <small>{count === 1 ? "file" : "files"}</small>
@@ -4261,7 +4335,7 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
 
           {/* ── Detail / forms ───────────────────────────────────── */}
           <section className="bl-detail" aria-live="polite">
-            {panel === "access" && (
+            {(panel === "access" || panel === "add" || panel === "edit") && (
               selectedBanker ? (
                 <>
                   <header className="bl-card bl-hero">
@@ -4407,7 +4481,8 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
             )}
 
             {(panel === "add" || (panel === "edit" && editBanker)) && (
-              <div className="bl-formwrap animate-fade-in">
+              <LenderFormModal onClose={() => { setPanel("access"); setEditBanker(null); }} title={panel === "add" ? "Add loan officer" : `Edit ${editBanker.name}`}>
+              <div className="bl-formwrap bl-formwrap--modal">
                 <form onSubmit={panel === "add" ? handleAdd : handleEdit} className="bl-card bl-form">
                   <header className="bl-form-head">
                     <h2>{panel === "add" ? "Add loan officer" : `Edit ${editBanker.name}`}</h2>
@@ -4474,6 +4549,25 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
                     </span>
                   </label>
 
+                  {panel === "add" && (
+                    <>
+                      <LenderKycFields value={addProfile} onChange={setAddProfile} bank={addBank} />
+                      <LenderDocuments
+                        documents={addDocs}
+                        onAdd={(kind, file) => { setAddDocs((prev) => [...prev, { kind, name: file.name, size: file.size, file }]); return null; }}
+                        onRemove={(_, i) => setAddDocs((prev) => prev.filter((__, j) => j !== i))}
+                      />
+                    </>
+                  )}
+                  {panel === "edit" && (editProfile ? (
+                    <>
+                      <LenderKycFields value={editProfile} onChange={setEditProfile} bank={editBank} />
+                      <LenderDocuments documents={editDocs} onAdd={addEditDoc} onRemove={removeEditDoc} onOpen={openEditDoc} busy={editDocBusy} />
+                    </>
+                  ) : (
+                    <p className="bl-msg" role="status"><RefreshCw size={13} className="spin" /> Loading KYC details…</p>
+                  ))}
+
                   {(panel === "add" ? addMsg : editMsg) && (
                     <p className={`bl-msg bl-msg--${(panel === "add" ? addMsg : editMsg).type}`} role="status">
                       {(panel === "add" ? addMsg : editMsg).text}
@@ -4512,10 +4606,13 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
                   </ul>
                 </aside>
               </div>
+              </LenderFormModal>
             )}
           </section>
         </div>
       )}
+
+      </div>
 
       {/* ── Access requests ──────────────────────────────────────── */}
       {!officersTab && (
@@ -5748,6 +5845,11 @@ const BANK_ACTIVITY_ACTION_LABELS = {
   "applicant.pin_set": "Set their sign-in PIN",
   "applicant.pin_reset": "Reset the student's PIN",
   "applicant.sign_in_failed": "Wrong PIN entered",
+  "lender.profile_create": "Added lender KYC details",
+  "lender.profile_update": "Updated lender KYC details",
+  "lender.document_upload": "Uploaded a lender KYC document",
+  "lender.document_view": "Opened a lender KYC document",
+  "lender.document_remove": "Removed a lender KYC document",
 };
 function bankActivityActionLabel(action) {
   return BANK_ACTIVITY_ACTION_LABELS[action] || action;
