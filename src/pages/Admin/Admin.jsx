@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
@@ -74,7 +74,7 @@ import {
   Handshake,
 } from "lucide-react";
 import { useStudent } from "../../context/StudentContext";
-import { getAllStudentsFromDrive, deleteStudent, updateLoanStatus, uploadSanctionLetter, recoverMetaFromPdf, restoreMeta, buildFolderKey, getAuditLog, downloadAllFiles, downloadBundle } from "../../utils/driveApi";
+import { getAllStudentsFromDrive, deleteStudent, updateLoanStatus, uploadSanctionLetter, recoverMetaFromPdf, restoreMeta, buildFolderKey, getAuditLog, downloadAllFiles, downloadBundle, replaceStudentDocument, deleteStudentDocument } from "../../utils/driveApi";
 import { DOC_GROUPS, GROUP_OF_FOLDER, folderOfField } from "./documentFolders";
 import DocumentViewer from "../../components/DocumentViewer/DocumentViewer";
 import FileUploadBox from "../../components/FileUploadBox/FileUploadBox";
@@ -2197,7 +2197,7 @@ function profileSections(student) {
 function slotFiles(sectionUploads, fieldId) {
   return Object.entries(sectionUploads || {})
     .filter(([k, v]) => v && (k === fieldId || (k.startsWith(`${fieldId}_`) && /^\d+$/.test(k.slice(fieldId.length + 1)))))
-    .map(([, v]) => ({ id: v.id || v.fileId, name: v.name || v.fileName || fieldId, webViewLink: v.webViewLink }));
+    .map(([k, v]) => ({ fieldId: k, id: v.id || v.fileId, name: v.name || v.fileName || fieldId, webViewLink: v.webViewLink }));
 }
 
 // Each slot also carries what staff need to upload into it: the schema
@@ -2232,9 +2232,9 @@ function documentGroups(student) {
   const known = new Set(["applicant", "academics", ...Array.from({ length: student.coApplicants || 0 }, (_, i) => `co_${i}`)]);
   const extra = Object.entries(uploads)
     .filter(([k, v]) => !known.has(k) && v && typeof v === "object")
-    .flatMap(([, v]) => Object.entries(v).filter(([, f]) => f).map(([fid, f]) => ({
-      id: fid, label: f.customName || f.name || fid, required: false,
-      files: [{ id: f.id || f.fileId, name: f.name || f.fileName || fid, webViewLink: f.webViewLink }],
+    .flatMap(([sk, v]) => Object.entries(v).filter(([, f]) => f).map(([fid, f]) => ({
+      id: fid, label: f.customName || f.name || fid, required: false, sectionKey: sk,
+      files: [{ fieldId: fid, id: f.id || f.fileId, name: f.name || f.fileName || fid, webViewLink: f.webViewLink }],
     })));
   if (extra.length) groups.push({ key: "other", title: "Other documents", items: extra });
   return groups;
@@ -2408,9 +2408,15 @@ function StudentProfile({
   student, position, onPrev, onNext, onClose, adminRole, bankers = [], isDuplicate,
   onLoanStatus, onUploadLetter, onEmailQueued, onEligibility, onShare, onOpenDrive, onRecover, onDelete, canManage,
   canEditAdvisor, onAdvisorSave, advisorOptions, canEditConsultancy, onConsultancySave, consultancySuggestions,
-  canUploadDocs, onStaffUpload,
+  canUploadDocs, onStaffUpload, canManageDocs,
 }) {
   const [tab, setTab] = useState("overview");
+  // Super admin: replace or delete one file in a slot
+  const [docBusy, setDocBusy] = useState(null); // file id being worked on
+  const [docMsg, setDocMsg] = useState(null);
+  const [deleting, setDeleting] = useState(null); // { f, it } waiting for a yes
+  const replaceInput = useRef(null);
+  const replaceTarget = useRef(null);
   // Documents tab: the slot staff are adding a document to
   const [uploadSlot, setUploadSlot] = useState(null);
   // A letter saved before letters were recorded on the student, found in
@@ -2506,6 +2512,74 @@ function StudentProfile({
   // Students sign in with a PIN; a forgotten one is reset here and they
   // choose a new one on their next visit.
   const pinKey = student.studentKey || studentAuditTarget(student);
+
+  // ── Super admin: replace or delete one file ──
+  const slotSection = (it) => it.upload?.sectionKey || it.sectionKey;
+  const pageLabel = (f, it, idx) => `${it.label}${it.files.length > 1 ? ` (page ${idx + 1})` : ""}`;
+  const pickReplacement = (f, it, idx) => {
+    replaceTarget.current = { f, it, idx };
+    if (replaceInput.current) {
+      replaceInput.current.accept = it.upload?.field?.accept || ".pdf,.jpg,.jpeg,.png,.webp";
+      replaceInput.current.click();
+    }
+  };
+  const replaceDoc = async (file) => {
+    const target = replaceTarget.current;
+    replaceTarget.current = null;
+    if (!file || !target) return;
+    const { f, it, idx } = target;
+    const sectionKey = slotSection(it);
+    setDocMsg(null);
+    setDocBusy(f.id);
+    try {
+      const rec = await replaceStudentDocument({ studentKey: pinKey, fileId: f.id, file });
+      const old = student.uploads?.[sectionKey]?.[f.fieldId] || {};
+      const ok = await onStaffUpload?.(sectionKey, f.fieldId, { ...old, ...rec });
+      setDocMsg(ok === false
+        ? { type: "err", text: `${pageLabel(f, it, idx)} was replaced, but the checklist didn’t update. Refresh to see it.` }
+        : { type: "ok", text: `${pageLabel(f, it, idx)} replaced.` });
+    } catch (e) {
+      setDocMsg({ type: "err", text: e.rejected ? `Not replaced: ${e.message}` : (e.message || "Couldn’t replace the document.") });
+    } finally {
+      setDocBusy(null);
+    }
+  };
+  const deleteDoc = async () => {
+    const { f, it, idx } = deleting;
+    const sectionKey = slotSection(it);
+    setDocMsg(null);
+    setDocBusy(f.id);
+    try {
+      await deleteStudentDocument({ studentKey: pinKey, fileId: f.id });
+      setDeleting(null);
+      if (viewing?.id === f.id) setViewing(null);
+      const ok = await onStaffUpload?.(sectionKey, f.fieldId, null);
+      setDocMsg(ok === false
+        ? { type: "err", text: `${pageLabel(f, it, idx)} was deleted, but the checklist didn’t update. Refresh to see it.` }
+        : { type: "ok", text: `${pageLabel(f, it, idx)} deleted. The student can upload it again from their portal.` });
+    } catch (e) {
+      setDeleting(null);
+      setDocMsg({ type: "err", text: e.message || "Couldn’t delete the document." });
+    } finally {
+      setDocBusy(null);
+    }
+  };
+  // The super admin's Replace and Delete buttons for one file
+  const docTools = (f, it, idx) => {
+    if (!canManageDocs || !f.fieldId || !slotSection(it)) return null;
+    const busy = docBusy === f.id;
+    const label = pageLabel(f, it, idx);
+    return (
+      <span className="sp-doc-tools">
+        <button type="button" className="sp-icon-btn" onClick={() => pickReplacement(f, it, idx)} disabled={Boolean(docBusy)} aria-label={`Replace ${label}`} title="Replace">
+          {busy ? <RefreshCw size={14} className="spin" /> : <RefreshCw size={14} />}
+        </button>
+        <button type="button" className="sp-icon-btn is-danger" onClick={() => setDeleting({ f, it, idx })} disabled={Boolean(docBusy)} aria-label={`Delete ${label}`} title="Delete">
+          <Trash2 size={14} />
+        </button>
+      </span>
+    );
+  };
   useEffect(() => {
     let cancelled = false;
     callAPI("GET", `/api/applicant/pin-status?studentKey=${encodeURIComponent(pinKey)}`)
@@ -2818,6 +2892,7 @@ function StudentProfile({
 
           {tab === "documents" && (
             <div className="sp-docs">
+              {docMsg && <p className={`sp-doc-msg is-${docMsg.type}`} role={docMsg.type === "err" ? "alert" : "status"}>{docMsg.type === "err" ? <AlertTriangle size={15} aria-hidden="true" /> : <CheckCircle size={15} aria-hidden="true" />} {docMsg.text}</p>}
               <div className="sp-docs-head">
                 <div className="sp-docs-progress">
                   <span className="sp-docs-pct">{progress}%</span>
@@ -2879,7 +2954,10 @@ function StudentProfile({
                             <span className="sp-check-actions">
                               {it.files.map((f, idx) => (
                                 f.id
-                                  ? <button key={f.id} type="button" className="sp-btn sp-btn--sm" onClick={() => setViewing({ id: f.id, name: f.name, slot: it.label })}><Eye size={15} /> {it.files.length > 1 ? `Page ${idx + 1}` : "View"}</button>
+                                  ? <Fragment key={f.id}>
+                                      <button type="button" className="sp-btn sp-btn--sm" onClick={() => setViewing({ id: f.id, name: f.name, slot: it.label })}><Eye size={15} /> {it.files.length > 1 ? `Page ${idx + 1}` : "View"}</button>
+                                      {docTools(f, it, idx)}
+                                    </Fragment>
                                   : f.webViewLink && <a key={idx} className="sp-btn sp-btn--sm" href={f.webViewLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Drive</a>
                               ))}
                               {canUploadDocs && <SlotUploadButton item={it} onUpload={(item) => setUploadSlot({ ...item, group: "Academic documents and passport" })} />}
@@ -2967,7 +3045,10 @@ function StudentProfile({
                               <span className="sp-check-actions">
                                 {it.files.map((f, idx) => (
                                   f.id
-                                    ? <button key={f.id} type="button" className="sp-btn sp-btn--sm" onClick={() => setViewing({ id: f.id, name: f.name, slot: it.label })}><Eye size={15} /> {it.files.length > 1 ? `Page ${idx + 1}` : "View"}</button>
+                                    ? <Fragment key={f.id}>
+                                        <button type="button" className="sp-btn sp-btn--sm" onClick={() => setViewing({ id: f.id, name: f.name, slot: it.label })}><Eye size={15} /> {it.files.length > 1 ? `Page ${idx + 1}` : "View"}</button>
+                                        {docTools(f, it, idx)}
+                                      </Fragment>
                                     : f.webViewLink && <a key={idx} className="sp-btn sp-btn--sm" href={f.webViewLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Drive</a>
                                 ))}
                                 {canUploadDocs && <SlotUploadButton item={it} onUpload={(item) => setUploadSlot({ ...item, group: g.title })} />}
@@ -3008,6 +3089,39 @@ function StudentProfile({
           subtitle={[name, appId, viewing.slot].filter(Boolean).join(" · ")}
           onClose={() => setViewing(null)}
         />
+      )}
+      {canManageDocs && (
+        <input
+          ref={replaceInput}
+          type="file"
+          hidden
+          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; replaceDoc(file); }}
+        />
+      )}
+      {deleting && (
+        <div className="modal-backdrop su-backdrop" onClick={() => !docBusy && setDeleting(null)}>
+          <div className="loan-status-modal su-modal sp-del-modal animate-fade-in" role="alertdialog" aria-modal="true" aria-labelledby="sp-del-title" aria-describedby="sp-del-desc" onClick={(e) => e.stopPropagation()}>
+            <div className="lsm-header">
+              <div className="lsm-icon sp-del-icon"><Trash2 size={20} /></div>
+              <div className="lsm-title-block">
+                <h3 className="lsm-title" id="sp-del-title">Delete {pageLabel(deleting.f, deleting.it, deleting.idx)}?</h3>
+                <p className="lsm-sub">{deleting.f.name} · {name}</p>
+              </div>
+            </div>
+            <div className="su-body">
+              <p id="sp-del-desc" className="sp-del-text">
+                It leaves the student&apos;s file and checklist, so the slot shows as missing again and the student can upload a new one.
+                The file is kept in the trash, so it can be recovered if this was a mistake. This is recorded in the audit log.
+              </p>
+              <div className="lsm-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => setDeleting(null)} disabled={Boolean(docBusy)} autoFocus>Cancel</button>
+                <button type="button" className="btn btn-danger sp-del-confirm" onClick={deleteDoc} disabled={Boolean(docBusy)}>
+                  {docBusy ? <RefreshCw size={15} className="spin" /> : <Trash2 size={15} />} Delete document
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
       {uploadSlot && (
         <StaffUploadDialog
@@ -5354,6 +5468,8 @@ const ACTIVITY_SUMMARY = {
   "document.download": "A document was downloaded.",
   "document.upload": "A document was uploaded.",
   "document.rejected": "An upload was rejected by the automatic check.",
+  "document.replace": "A super admin replaced a document with a new file.",
+  "document.delete": "A super admin deleted a document from the file.",
   "student.delete": "The student and their documents were deleted.",
   "student.register": "The student started their application.",
   "applicant.submit": "The student submitted their application for review.",
@@ -5852,6 +5968,8 @@ const BANK_ACTIVITY_ACTION_LABELS = {
   ...AUDIT_ACTION_LABELS,
   "document.upload": "Uploaded a document",
   "document.rejected": "Upload rejected by the check",
+  "document.replace": "Replaced a document",
+  "document.delete": "Deleted a document",
   "document.view": "Opened a document",
   "document.download": "Downloaded a document",
   "document.download_all": "Downloaded all documents",
@@ -6832,6 +6950,7 @@ export default function Admin() {
             onAdvisorSave={(value) => handleAdvisorSave(profileStudent, value)}
             advisorOptions={allAdvisors}
             canUploadDocs={["superadmin", "admin", "advisor"].includes(adminRole)}
+            canManageDocs={adminRole === "superadmin"}
             onStaffUpload={(sectionKey, fieldId, record) => handleStaffUpload(profileStudent, sectionKey, fieldId, record)}
             canEditConsultancy={adminRole === "advisor" || isAdminLevel(adminRole)}
             onConsultancySave={(value) => handleConsultancySave(profileStudent, value)}

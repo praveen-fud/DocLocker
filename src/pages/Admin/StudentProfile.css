@@ -572,3 +572,15 @@ button.sp-dir-crumb:hover { background: var(--bg-hover); color: var(--primary); 
   .sp-page .sp-head { border-radius: 16px 16px 0 0; }
 }
 @media (prefers-reduced-motion: reduce) { .sp-page { animation: none; } }
+
+/* Super admin: replace / delete one file (sits right after its View button) */
+.sp-doc-tools { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); }
+.sp-doc-tools .sp-icon-btn { width: 30px; height: 30px; border-radius: 8px; }
+.sp-doc-tools .sp-icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); }
+.sp-icon-btn.is-danger:hover:not(:disabled) { background: #fef2f2; color: #dc2626; }
+.sp-doc-msg { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; font-size: 13px; font-weight: 600; }
+.sp-doc-msg.is-ok { background: var(--success-bg); color: var(--success-text); }
+.sp-doc-msg.is-err { background: #fef2f2; color: #b91c1c; }
+.sp-del-icon { background: #fee2e2 !important; color: #dc2626 !important; }
+.sp-del-text { margin: 0 0 16px; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
+.sp-del-confirm { display: inline-flex; align-items: center; gap: 6px; }

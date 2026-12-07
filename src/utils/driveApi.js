@@ -407,3 +407,38 @@ export async function getAuditLog({ action, actor, limit, group, search, before 
   const data = await apiGet('/api/audit', params);
   return { entries: data.entries || [], total: data.total || 0, more: Boolean(data.more) };
 }
+
+// ── Super admin: replace or delete one document in a student's file ─────────
+// studentKey: the student's exact folder key (student.studentKey).
+// Replace → the new upload record { id, name, webViewLink, parsedData }.
+export async function replaceStudentDocument({ studentKey, fileId, file }) {
+  const formData = new FormData();
+  formData.append('studentName', studentKey);
+  formData.append('fileId', fileId);
+  formData.append('file', file);
+  const res = await fetch(`${API_URL}/api/documents/replace`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: formData,
+    signal: AbortSignal.timeout(150000),
+  });
+  const data = await res.json().catch(() => ({ success: false, error: `Replace failed (${res.status})` }));
+  if (!data.success) {
+    const err = new Error(data.error || 'Replace failed');
+    err.rejected = Boolean(data.rejected);
+    throw err;
+  }
+  return { id: data.fileId, name: data.fileName, webViewLink: data.webViewLink || null, parsedData: data.parsedData || null };
+}
+
+export async function deleteStudentDocument({ studentKey, fileId }) {
+  const res = await fetch(`${API_URL}/api/documents/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ studentName: studentKey, fileId }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await res.json().catch(() => ({ success: false, error: `Delete failed (${res.status})` }));
+  if (!data.success) throw new Error(data.error || 'Delete failed');
+  return data.removed;
+}
