@@ -160,3 +160,11 @@
   .li-map { height: 240px; }
 }
 @media (prefers-reduced-motion: reduce) { .li-kpi.is-link:hover { transform: none; } }
+
+/* Officer names open their profile */
+.li-name-btn { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.li-name-btn:hover strong, .li-name-btn--title:hover { color: var(--primary); text-decoration: underline; }
+.li-name-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); border-radius: 6px; }
+.li-kyc-list .li-name-btn { flex: 1; }
+.li-who.li-name-btn { flex-direction: row; align-items: center; }
+.li-name-btn--title { font-size: 14.5px; font-weight: 700; color: var(--text-primary); overflow-wrap: anywhere; }

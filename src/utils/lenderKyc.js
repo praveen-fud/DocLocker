@@ -89,3 +89,17 @@ export async function openLenderDocument(id, doc, { download = false } = {}) {
   }
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+
+// The document's bytes, for showing it inside DocLocker (the viewer makes an
+// object URL from it). Each open is recorded in the audit log by the server.
+export async function fetchLenderDocumentBlob(id, doc) {
+  const token = getToken();
+  const res = await fetch(`${API_URL}/api/admins/${encodeURIComponent(id)}/lender-documents/${encodeURIComponent(doc.id)}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || "Couldn’t open the document.");
+  }
+  return res.blob();
+}

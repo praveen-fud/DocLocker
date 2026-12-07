@@ -7,7 +7,7 @@
 // number depends on colour alone.
 import { lazy, Suspense, useState } from "react";
 import {
-  AlertTriangle, BadgeCheck, Building2, CheckCircle, FileCheck2, Hourglass, Landmark, Mail, MapPin,
+  AlertTriangle, BadgeCheck, Building2, CheckCircle, Eye, FileCheck2, Hourglass, Landmark, Mail, MapPin,
   Pencil, Phone, Search, Send, ShieldAlert, ShieldCheck, TrendingUp, Users,
 } from "lucide-react";
 import { getBankLogo } from "../../utils/bankOptions";
@@ -75,7 +75,7 @@ function StatusBar({ row, max, compactInr }) {
   );
 }
 
-export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequests, pendingRequests, onOpenDirectory }) {
+export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequests, pendingRequests, onOpenDirectory, onView }) {
   const [showTable, setShowTable] = useState(false);
   const { totals, lenders, kycMissing } = stats;
   const maxFiles = Math.max(1, ...lenders.map((l) => l.files));
@@ -148,7 +148,7 @@ export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequ
                 {kycMissing.slice(0, 7).map((b) => (
                   <li key={b.id}>
                     <img src={getBankLogo(b.bank)} alt="" className="li-logo li-logo--sm" />
-                    <span><strong>{b.profile?.contactName || b.name}</strong><small>{(b.kyc?.missing || []).join(" + ") || "details"}</small></span>
+                    <button type="button" className="li-name-btn" onClick={() => onView(b)}><strong>{b.profile?.contactName || b.name}</strong><small>{(b.kyc?.missing || []).join(" + ") || "details"}</small></button>
                     <button type="button" className="li-icon-btn" onClick={() => onEdit(b)} aria-label={`Complete KYC for ${b.name}`}><Pencil size={14} /></button>
                   </li>
                 ))}
@@ -196,7 +196,7 @@ export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequ
                 <tbody>
                   {topOfficers.map((o) => (
                     <tr key={o.b.id}>
-                      <td><span className="li-who"><img src={getBankLogo(o.b.bank)} alt="" className="li-logo li-logo--sm" /><span><strong>{o.b.profile?.contactName || o.b.name}</strong><small>{o.b.bank}</small></span></span></td>
+                      <td><button type="button" className="li-who li-name-btn" onClick={() => onView(o.b)}><img src={getBankLogo(o.b.bank)} alt="" className="li-logo li-logo--sm" /><span><strong>{o.b.profile?.contactName || o.b.name}</strong><small>{o.b.bank}</small></span></button></td>
                       <td>{[o.b.profile?.branchName, o.b.profile?.city].filter(Boolean).join(", ") || "—"}</td>
                       <td className="is-num">{o.files}</td><td className="is-num">{o.inprocess}</td><td className="is-num">{o.sanctioned}</td><td className="is-num">{compactInr(o.value)}</td>
                     </tr>
@@ -211,7 +211,7 @@ export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequ
   );
 }
 
-export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare }) {
+export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare, onView }) {
   const [q, setQ] = useState("");
   const [bank, setBank] = useState("");
   const [city, setCity] = useState("");
@@ -251,7 +251,7 @@ export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare }
                 <header className="li-officer-head">
                   <span className="li-avatar" aria-hidden="true">{initials(p.contactName || b.name)}</span>
                   <span className="li-officer-id">
-                    <strong>{p.contactName || b.name}</strong>
+                    <button type="button" className="li-name-btn li-name-btn--title" onClick={() => onView(b)}>{p.contactName || b.name}</button>
                     <small>{p.designation || "Designation not added"}</small>
                   </span>
                   <span className={`li-kyc ${b.kyc?.complete ? "is-ok" : "is-missing"}`}>
@@ -283,6 +283,7 @@ export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare }
                 </dl>
                 <footer className="li-officer-actions">
                   <button type="button" className="li-btn" onClick={() => onShare(b)}><Send size={14} /> Share files</button>
+                  <button type="button" className="li-btn is-quiet" onClick={() => onView(b)}><Eye size={14} /> View profile</button>
                   <button type="button" className="li-btn is-quiet" onClick={() => onEdit(b)}><Pencil size={14} /> Edit</button>
                   {b.documents?.length > 0 && <span className="li-docs"><Landmark size={13} aria-hidden="true" /> {b.documents.length} doc{b.documents.length === 1 ? "" : "s"}</span>}
                 </footer>

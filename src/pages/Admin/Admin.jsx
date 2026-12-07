@@ -85,6 +85,7 @@ import { BANK_OPTIONS, getBankLogo } from "../../utils/bankOptions";
 import { emptyProfile, profileProblem, fetchLenderProfile, saveLenderProfile, uploadLenderDocument, removeLenderDocument, openLenderDocument } from "../../utils/lenderKyc";
 import { LenderKycFields, LenderDocuments } from "./LenderKyc";
 import { LendersOverview, LendersDirectory } from "./LendersInsights";
+import LenderProfile from "./LenderProfile";
 import { useLenderStats } from "../../utils/lenderStats";
 import { priorBanksOf } from "../../utils/previousLenders";
 import { assessLoanChance } from "../../utils/loanChance";
@@ -3749,7 +3750,7 @@ function GrantBankAccessModal({ student, onClose, onAccessChanged, adminRole, on
 // Student names are stored as "Name__identifier"; show only the name part.
 const displayName = (name) => (name || "").split("__")[0] || "Unnamed";
 
-function BankerAccessSection({ students, onAccessChanged, onBankersChanged, adminRole, adminName, onRequestsChanged, panel, setPanel }) {
+function BankerAccessSection({ students, onAccessChanged, onBankersChanged, adminRole, adminName, onRequestsChanged, panel, setPanel, onOpenStudent }) {
   // Bankers — fetched internally so add/edit/delete stays live
   const [allBankers, setAllBankers] = useState([]);
   const [bankersLoading, setBankersLoading] = useState(true);
@@ -3804,6 +3805,8 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
 
   // Loan officers: Overview (analytics) · Directory (contact cards) · Share files
   const [view, setView] = useState("overview");
+  // An officer's full profile page, open over the views (by account id)
+  const [profileId, setProfileId] = useState(null);
 
   // Officer list search
   const [officerSearch, setOfficerSearch] = useState("");
@@ -4068,7 +4071,9 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
 
   const officersTab = panel !== "requests";
   const lenderStats = useLenderStats(allBankers, students, amountOf);
-  const shareWith = (b) => { setView("share"); setPanel("access"); setBankFilter(null); setSelectedName(b.name); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const shareWith = (b) => { setProfileId(null); setView("share"); setPanel("access"); setBankFilter(null); setSelectedName(b.name); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const viewOfficer = (b) => { setProfileId(b.id); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const profileBanker = profileId ? allBankers.find((b) => b.id === profileId) || null : null;
   const adminLevel = isAdminLevel(adminRole);
   const firstName = (name) => (name || "").split(" ")[0] || name;
 
@@ -4175,7 +4180,22 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
         </button>
       </div>
 
-      {officersTab && (
+      {officersTab && profileBanker && (
+        <LenderProfile
+          banker={profileBanker}
+          stats={lenderStats}
+          students={students}
+          compactInr={compactInr}
+          renderStatus={(st) => <LoanStatusBadge status={st.loanStatus} />}
+          actionLabel={bankActivityActionLabel}
+          onBack={() => setProfileId(null)}
+          onEdit={openEdit}
+          onShare={shareWith}
+          onOpenStudent={(st) => onOpenStudent?.(st)}
+        />
+      )}
+
+      {officersTab && !profileBanker && (
         <div className="li-views" role="tablist" aria-label="Loan officers">
           {[["overview", "Overview", BarChart3], ["directory", "Directory", Users], ["share", "Share files", Send]].map(([id, label, Icon]) => (
             <button key={id} type="button" role="tab" aria-selected={view === id} className={`li-view${view === id ? " is-active" : ""}`} onClick={() => setView(id)}>
@@ -4185,7 +4205,7 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
         </div>
       )}
 
-      {officersTab && view === "overview" && (
+      {officersTab && !profileBanker && view === "overview" && (
         <LendersOverview
           bankers={allBankers}
           stats={lenderStats}
@@ -4194,14 +4214,15 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
           onOpenDirectory={() => setView("directory")}
           onOpenRequests={() => setPanel("requests")}
           pendingRequests={pendingRequests.length}
+          onView={viewOfficer}
         />
       )}
-      {officersTab && view === "directory" && (
-        <LendersDirectory bankers={allBankers} stats={lenderStats} compactInr={compactInr} onEdit={openEdit} onShare={shareWith} />
+      {officersTab && !profileBanker && view === "directory" && (
+        <LendersDirectory bankers={allBankers} stats={lenderStats} compactInr={compactInr} onEdit={openEdit} onShare={shareWith} onView={viewOfficer} />
       )}
 
       {/* Share files: kept mounted (hidden) so the add / edit pop-up works from every view */}
-      <div hidden={!officersTab || view !== "share"} className="li-share">
+      <div hidden={!officersTab || view !== "share" || Boolean(profileBanker)} className="li-share">
       {/* ── Bank-wise: who works at each lender ──────────────────── */}
       {officersTab && lenders.length > 0 && (
         <section id="bl-lenders" className="bl-card bl-lenders" aria-labelledby="bl-lenders-title">
@@ -4364,6 +4385,9 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
                           </div>
                         ) : (
                           <>
+                            <button type="button" className="bl-btn" onClick={() => viewOfficer(selectedBanker)}>
+                              <Eye size={14} /> Profile
+                            </button>
                             <button type="button" className="bl-btn" onClick={() => openEdit(selectedBanker)}>
                               <Pencil size={14} /> Edit
                             </button>
@@ -6880,6 +6904,7 @@ export default function Admin() {
         {section === "banks" && (
           <BankerAccessSection
             students={scopedStudents}
+            onOpenStudent={(st) => openProfile(st)}
             onAccessChanged={handleAccessChanged}
             onBankersChanged={loadBankers}
             adminRole={adminRole}
