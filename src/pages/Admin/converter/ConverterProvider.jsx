@@ -7,7 +7,7 @@ import { ConverterContext } from "./converterContext";
 import RadialMenu from "./RadialMenu";
 import DropOverlay from "./DropOverlay";
 import ResultsTray from "./ResultsTray";
-import { CropEditor, PromptDialog, TrimEditor } from "./Editors";
+import { CropEditor, PromptDialog } from "./Editors";
 import { buildMenu } from "./catalog";
 import "./Converter.css";
 
@@ -105,8 +105,6 @@ export default function ConverterProvider({ children }) {
       progress: (p) => update(id, { progress: p }),
       status: (text) => update(id, { note: text }),
       crop: (file, aspect) => ask("crop", { file, aspect }, id),
-      trim: (file, kind) => ask("trim", { file, kind }, id),
-      frame: (file) => ask("trim", { file, kind: "video", mode: "frame" }, id),
       prompt: (opts) => ask("prompt", opts, id),
     };
     try {
@@ -163,7 +161,6 @@ export default function ConverterProvider({ children }) {
       {editor && (
         <div {...catchDrop}>
           {editor.type === "crop" && <CropEditor {...editor.props} onDone={editor.done} onCancel={editor.cancel} />}
-          {editor.type === "trim" && <TrimEditor {...editor.props} onDone={editor.done} onCancel={editor.cancel} />}
           {editor.type === "prompt" && <PromptDialog {...editor.props} onDone={editor.done} onCancel={editor.cancel} />}
         </div>
       )}

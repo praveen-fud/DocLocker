@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
-  ArrowRight, ArrowRightLeft, ArrowUpRight, ChevronDown, FileAudio, FileImage, FileText, FileType, FileVideo,
+  ArrowRight, ArrowRightLeft, ArrowUpRight, ChevronDown, FileImage, FileText, FileType,
   Repeat2, Search, ShieldCheck, Sparkles, Upload, X, Zap, CloudOff, Cpu, Play,
 } from "lucide-react";
 import { useConverter } from "./converterContext";
@@ -19,8 +19,6 @@ import demoPoster from "./demo/converter-demo-poster.jpg";
 const KINDS = [
   { id: "image", label: "Images", icon: FileImage, tone: "sapphire", accept: "image/*,.tif,.tiff" },
   { id: "pdf", label: "PDFs", icon: FileText, tone: "midnight", accept: "application/pdf,.pdf" },
-  { id: "video", label: "Video", icon: FileVideo, tone: "iris", accept: "video/*,.mkv,.avi" },
-  { id: "audio", label: "Audio", icon: FileAudio, tone: "teal", accept: "audio/*" },
   { id: "docs", label: "Documents", icon: FileType, tone: "gold", accept: ".docx,.txt,.md,.html,.htm,.csv,.json" },
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.id, k]));
@@ -31,13 +29,9 @@ const FROM = [
     ["bmp", "BMP", ".bmp,image/bmp"], ["svg", "SVG", ".svg,image/svg+xml"], ["avif", "AVIF", ".avif,image/avif"], ["tiff", "TIFF", ".tif,.tiff"]]],
   ["Documents", [["pdf", "PDF", ".pdf,application/pdf"], ["docx", "Word", ".docx"], ["csv", "CSV", ".csv,text/csv"], ["json", "JSON", ".json,application/json"],
     ["md", "Markdown", ".md,.markdown"], ["html", "HTML", ".html,.htm"], ["txt", "Text", ".txt,text/plain"]]],
-  ["Video", [["mp4", "MP4", ".mp4,video/mp4"], ["mov", "MOV", ".mov,video/quicktime"], ["webm", "WEBM", ".webm,video/webm"], ["mkv", "MKV", ".mkv"], ["avi", "AVI", ".avi"]]],
-  ["Audio", [["mp3", "MP3", ".mp3,audio/mpeg"], ["wav", "WAV", ".wav,audio/wav"], ["m4a", "M4A", ".m4a,audio/mp4"], ["ogg", "OGG", ".ogg,audio/ogg"], ["flac", "FLAC", ".flac,audio/flac"]]],
 ];
 const FROM_FLAT = Object.fromEntries(FROM.flatMap(([group, list]) => list.map(([id, label, accept]) => [id, { id, label, accept, group }])));
 const IMAGE_TO = [["png", "img-to-png"], ["jpg", "img-to-jpg"], ["webp", "img-to-webp"], ["avif", "img-to-avif"], ["bmp", "img-to-bmp"], ["ico", "img-to-ico"], ["pdf", "img-to-pdf"]];
-const VIDEO_TO = [["mp4", "vid-to-mp4"], ["webm", "vid-to-webm"], ["mov", "vid-to-mov"], ["mkv", "vid-to-mkv"], ["avi", "vid-to-avi"], ["gif", "vid-to-gif"], ["mp3", "vid-audio-mp3"], ["wav", "vid-audio-wav"], ["m4a", "vid-audio-m4a"]];
-const AUDIO_TO = [["mp3", "aud-to-mp3"], ["wav", "aud-to-wav"], ["m4a", "aud-to-m4a"], ["ogg", "aud-to-ogg"], ["flac", "aud-to-flac"], ["opus", "aud-to-opus"]];
 const TARGETS = {
   ...Object.fromEntries(["png", "jpg", "webp", "gif", "bmp", "svg", "avif", "tiff"].map((f) => [f, IMAGE_TO])),
   pdf: [["png", "pdf-to-png-150"], ["jpg", "pdf-to-jpg-150"], ["webp", "pdf-to-webp-150"], ["txt", "pdf-to-txt"]],
@@ -47,25 +41,22 @@ const TARGETS = {
   txt: [["pdf", "doc-to-pdf"], ["html", "doc-to-html"]],
   csv: [["json", "csv-to-json"], ["pdf", "doc-to-pdf"], ["html", "doc-to-html"]],
   json: [["csv", "json-to-csv"], ["pdf", "doc-to-pdf"]],
-  ...Object.fromEntries(["mp4", "mov", "webm", "mkv", "avi"].map((f) => [f, VIDEO_TO])),
-  ...Object.fromEntries(["mp3", "wav", "m4a", "ogg", "flac"].map((f) => [f, AUDIO_TO])),
 };
-const TO_LABEL = { png: "PNG", jpg: "JPG", webp: "WEBP", avif: "AVIF", bmp: "BMP", ico: "ICO", pdf: "PDF", txt: "Text", html: "HTML", json: "JSON", csv: "CSV",
-  mp4: "MP4", webm: "WEBM", mov: "MOV", mkv: "MKV", avi: "AVI", gif: "GIF", mp3: "MP3", wav: "WAV", m4a: "M4A", ogg: "OGG", flac: "FLAC", opus: "OPUS" };
+const TO_LABEL = { png: "PNG", jpg: "JPG", webp: "WEBP", avif: "AVIF", bmp: "BMP", ico: "ICO", pdf: "PDF", txt: "Text", html: "HTML", json: "JSON", csv: "CSV" };
 const targetsFor = (from) => (TARGETS[from] || []).filter(([to]) => to !== from);
 // One click sets both sides
-const PAIRS = [["pdf", "jpg"], ["jpg", "pdf"], ["docx", "pdf"], ["png", "jpg"], ["webp", "png"], ["mp4", "mp3"], ["mov", "mp4"], ["wav", "mp3"], ["csv", "json"]];
+const PAIRS = [["pdf", "jpg"], ["jpg", "pdf"], ["docx", "pdf"], ["png", "jpg"], ["webp", "png"], ["png", "webp"], ["md", "pdf"], ["csv", "json"]];
 
 // The tools people reach for most, shown first
 const POPULAR = [
   ["pdf-compress-balanced", "pdf"], ["pdf-merge", "pdf"], ["img-merge-pdf", "image"], ["img-passport", "image"],
   ["img-under-200", "image"], ["pdf-unlock", "pdf"], ["doc-to-pdf", "docs", "docx"], ["pdf-to-jpg-150", "pdf"],
-  ["vid-compress-balanced", "video"], ["img-to-jpg", "image"], ["pdf-pick", "pdf"], ["aud-to-mp3", "audio"],
+  ["img-to-jpg", "image"], ["pdf-pick", "pdf"], ["json-to-csv", "docs", "json"], ["img-to-png", "image"],
 ];
 const SHORT = {
   "pdf-compress-balanced": "Compress PDF", "pdf-merge": "Merge PDFs", "img-merge-pdf": "Images to one PDF", "img-passport": "Passport photo",
   "img-under-200": "Photo under 200 KB", "pdf-unlock": "Unlock PDF", "doc-to-pdf": "Word to PDF", "pdf-to-jpg-150": "PDF to JPG",
-  "vid-compress-balanced": "Compress video", "img-to-jpg": "Any image to JPG", "pdf-pick": "Pick PDF pages", "aud-to-mp3": "Audio to MP3",
+  "img-to-jpg": "Any image to JPG", "pdf-pick": "Pick PDF pages", "json-to-csv": "JSON to CSV", "img-to-png": "Any image to PNG",
 };
 
 const isFileDrag = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
@@ -77,7 +68,8 @@ function wedge(r0, r1, a0, a1) {
   const [x0, y0] = at(r1, a0); const [x1, y1] = at(r1, a1); const [x2, y2] = at(r0, a1); const [x3, y3] = at(r0, a0);
   return `M${x0} ${y0}A${r1} ${r1} 0 0 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 0 0 ${x3} ${y3}Z`;
 }
-const ORBITING = ["PNG", "PDF", "MP4", "DOCX", "JPG", "MP3", "WEBP", "CSV"];
+const STEP = 360 / KINDS.length; // one wedge per kind of file
+const ORBITING = ["PNG", "PDF", "TIFF", "DOCX", "JPG", "JSON", "WEBP", "CSV"];
 
 function Port({ over }) {
   return (
@@ -86,11 +78,11 @@ function Port({ over }) {
       <span className="cv-port__orbit" />
       <div className="cv-port__spin">
         <svg className="cv-port__ring" viewBox="-150 -150 300 300">
-          {KINDS.map((k, i) => <path key={k.id} d={wedge(104, 138, i * 72 - 34, i * 72 + 34)} className={`cv-port__w is-${k.tone}`} />)}
+          {KINDS.map((k, i) => <path key={k.id} d={wedge(104, 138, i * STEP - STEP / 2 + 2, i * STEP + STEP / 2 - 2)} className={`cv-port__w is-${k.tone}`} />)}
         </svg>
         {KINDS.map((k, i) => {
           const Icon = k.icon;
-          const [x, y] = at(121, i * 72);
+          const [x, y] = at(121, i * STEP);
           return <span key={k.id} className="cv-port__icon" style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)` }}><Icon size={16} /></span>;
         })}
       </div>
@@ -306,7 +298,7 @@ export default function ConverterSection() {
           <Port over={over === "dock"} />
           <div className="cv-dock__text">
             <h2 className="cv-dock__title">{over === "dock" ? "Let go to open the tools" : "Drop files here"}</h2>
-            <p className="cv-dock__sub">Images, PDFs, video, audio and documents: {total} tools open in a ring around them.</p>
+            <p className="cv-dock__sub">Images, PDFs and documents: {total} tools open in a ring around them.</p>
           </div>
           <div className="cv-dock__actions">
             <button type="button" className="cv-btn cv-btn--primary cv-btn--lg" onClick={() => choose("", (files) => open(files, centre()))}>

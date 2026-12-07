@@ -7,7 +7,7 @@
 // distance and angle from the centre, so every device behaves the same.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { FileImage, FileText, FileVideo, FileAudio, FileType, Search, X } from "lucide-react";
+import { FileImage, FileText, FileType, Search, X } from "lucide-react";
 import { buildMenu, searchOptions } from "./catalog";
 import { describeFiles, kindOf } from "./kinds";
 import useBlobUrl, { canShow } from "./useBlobUrl";
@@ -35,7 +35,7 @@ function wedge(r0, r1, a0, a1) {
   return `M${x0} ${y0}A${r1} ${r1} 0 ${large} 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 ${large} 0 ${x3} ${y3}Z`;
 }
 
-const KIND_ICON = { image: FileImage, pdf: FileText, video: FileVideo, audio: FileAudio, docx: FileType, text: FileType, other: FileType };
+const KIND_ICON = { image: FileImage, pdf: FileText, docx: FileType, text: FileType, other: FileType };
 
 function Preview({ files }) {
   const first = files[0];

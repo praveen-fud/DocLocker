@@ -3,11 +3,9 @@
 
 const EXT = {
   image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "ico"],
-  // Read through the media engine (the browser can't draw these itself)
+  // Read through the image decoder (the browser can't draw these itself)
   rawImage: ["tif", "tiff"],
   pdf: ["pdf"],
-  video: ["mp4", "mov", "webm", "mkv", "avi", "m4v", "3gp", "wmv", "flv", "mpeg", "mpg"],
-  audio: ["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "weba", "wma", "amr", "aiff", "aif"],
   docx: ["docx"],
   text: ["txt", "md", "markdown", "csv", "json", "html", "htm", "xml", "log"],
 };
@@ -15,8 +13,6 @@ const EXT = {
 export const KIND_LABEL = {
   image: "Image",
   pdf: "PDF",
-  video: "Video",
-  audio: "Audio",
   docx: "Word document",
   text: "Text",
   other: "File",
@@ -37,8 +33,6 @@ export function kindOf(file) {
   if (EXT.rawImage.includes(ext)) return "image";
   if (EXT.image.includes(ext) || (type.startsWith("image/") && !/heic|heif|tiff/.test(type))) return "image";
   if (EXT.pdf.includes(ext) || type === "application/pdf") return "pdf";
-  if (EXT.video.includes(ext) || type.startsWith("video/")) return "video";
-  if (EXT.audio.includes(ext) || type.startsWith("audio/")) return "audio";
   if (EXT.docx.includes(ext)) return "docx";
   if (EXT.text.includes(ext) || type.startsWith("text/") || type === "application/json") return "text";
   return "other";
@@ -53,8 +47,6 @@ export const isHeic = (file) => /heic|heif/i.test(file.type) || ["heic", "heif"]
 export const MIME = {
   png: "image/png", jpg: "image/jpeg", webp: "image/webp", avif: "image/avif", bmp: "image/bmp",
   ico: "image/x-icon", gif: "image/gif", pdf: "application/pdf", zip: "application/zip",
-  mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska", avi: "video/x-msvideo",
-  mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac", opus: "audio/ogg",
   txt: "text/plain", html: "text/html", json: "application/json", csv: "text/csv", md: "text/markdown",
 };
 
@@ -78,7 +70,7 @@ export function describeFiles(files) {
     return `${(extOf(f.name) || KIND_LABEL[kindOf(f)]).toUpperCase()} · ${formatBytes(f.size)}`;
   }
   // Several: what they are (the count is shown beside it)
-  const NOUN = { image: "image", pdf: "PDF", video: "video", audio: "audio file", docx: "Word file", text: "text file", other: "other file" };
+  const NOUN = { image: "image", pdf: "PDF", docx: "Word file", text: "text file", other: "other file" };
   const counts = {};
   for (const f of files) counts[kindOf(f)] = (counts[kindOf(f)] || 0) + 1;
   return Object.entries(counts).map(([k, n]) => `${n} ${NOUN[k]}${n === 1 ? "" : "s"}`).join(", ");

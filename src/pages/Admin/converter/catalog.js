@@ -4,13 +4,12 @@
 // returns the outputs; ctx opens editors (crop, trim, prompt) when needed.
 import {
   ArrowRightLeft, Scaling, Shrink, Crop, RotateCw, SlidersHorizontal, Layers, FileStack, Stamp,
-  Scissors, AudioLines, Sparkles, FileText,
+  FileText,
 } from "lucide-react";
-import { extOf, kindOf, outName, output, KIND_LABEL } from "./kinds";
+import { extOf, kindOf, KIND_LABEL } from "./kinds";
 
 const img = () => import("./engines/image");
 const pdf = () => import("./engines/pdf");
-const media = () => import("./engines/media");
 const docs = () => import("./engines/docs");
 const zip = () => import("./engines/zip");
 
@@ -179,78 +178,6 @@ function pdfCats(files) {
   return cats;
 }
 
-/* ── Video ──────────────────────────────────────────────── */
-function videoCats() {
-  const conv = (fmt, label, hint) => opt(`vid-to-${fmt}`, label, `Convert to ${label}`, each(async (f, ctx) => (await media()).convertVideo(f, fmt, ctx)), { hint, keywords: "video convert" });
-  const squeeze = (level, label, hint) => opt(`vid-compress-${level}`, label, `Compress: ${label.toLowerCase()}`, each(async (f, ctx) => (await media()).compressVideo(f, level, ctx)), { hint, keywords: "compress smaller video" });
-  const res = (h) => opt(`vid-${h}p`, `${h}p`, `Resize to ${h}p`, each(async (f, ctx) => (await media()).resizeVideo(f, h, ctx)), { keywords: "resize resolution video" });
-  const aud = (fmt, label) => opt(`vid-audio-${fmt}`, label, `Extract the audio as ${label}`, each(async (f, ctx) => (await media()).extractAudio(f, fmt, ctx)), { keywords: "extract audio sound" });
-  const rot = (turn, label) => opt(`vid-rot-${turn}`, label, `Rotate ${label}`, each(async (f, ctx) => (await media()).rotateVideo(f, turn, ctx)), { keywords: "rotate video" });
-  return [
-    { id: "convert", label: "Convert", icon: ArrowRightLeft, options: [
-      conv("mp4", "MP4", "Plays everywhere"), conv("webm", "WEBM", "For the web"), conv("mov", "MOV", "Apple QuickTime"),
-      conv("mkv", "MKV", "Matroska"), conv("avi", "AVI", "Older players"), conv("gif", "GIF", "Short silent loop; best under 20 seconds"),
-    ] },
-    { id: "compress", label: "Compress", icon: Shrink, options: [
-      squeeze("high", "High", "Up to 1080p, close to the original"), squeeze("balanced", "Balanced", "Up to 720p, much smaller"),
-      squeeze("small", "Small", "Up to 480p, smallest"), res(1080), res(720), res(480),
-    ] },
-    { id: "trim", label: "Trim", icon: Scissors, options: [
-      opt("vid-trim", "Trim…", "Keep only part of the video", each(async (f, ctx) => {
-        const { start, end } = await ctx.trim(f, "video");
-        return (await media()).trimMedia(f, start, end, "video", ctx);
-      }), { keywords: "trim cut clip shorten", opensEditor: true }),
-      opt("vid-frame", "Frame…", "Save one frame as a PNG", each(async (f, ctx) => output(await ctx.frame(f), outName(f.name, "png", "frame"))), { keywords: "frame screenshot still image snapshot", opensEditor: true }),
-      opt("vid-clip-gif", "Clip to GIF…", "Trim, then make a GIF", each(async (f, ctx) => {
-        const { start, end } = await ctx.trim(f, "video");
-        const m = await media();
-        const clip = await m.trimMedia(f, start, end, "video", { ...ctx, progress: (p) => ctx.progress?.(p / 2) });
-        const clipFile = new File([clip.blob], clip.name, { type: clip.type });
-        URL.revokeObjectURL(clip.url);
-        return m.toGif(clipFile, { ...ctx, progress: (p) => ctx.progress?.(0.5 + p / 2) });
-      }), { keywords: "gif clip animation", opensEditor: true }),
-    ] },
-    { id: "audio", label: "Audio", icon: AudioLines, options: [
-      aud("mp3", "MP3"), aud("wav", "WAV"), aud("m4a", "M4A"),
-      opt("vid-mute", "Mute", "Remove the sound", each(async (f, ctx) => (await media()).muteVideo(f, ctx)), { keywords: "mute silent remove audio" }),
-    ] },
-    { id: "rotate", label: "Rotate", icon: RotateCw, options: [rot("right", "right 90°"), rot("left", "left 90°"), rot("flip", "180°")].map((o) => ({ ...o, label: o.label.replace(/^\w/, (c) => c.toUpperCase()) })) },
-  ];
-}
-
-/* ── Audio ──────────────────────────────────────────────── */
-function audioCats(files) {
-  const multi = files.length > 1;
-  const conv = (fmt, label, hint) => opt(`aud-to-${fmt}`, label, `Convert to ${label}`, each(async (f, ctx) => (await media()).convertAudio(f, fmt, ctx)), { hint, keywords: "audio convert" });
-  const rate = (k) => opt(`aud-${k}k`, `${k} kbps`, `Compress to ${k} kbps MP3`, each(async (f, ctx) => (await media()).compressAudio(f, k, ctx)), { keywords: "compress bitrate smaller" });
-  const fx = (id, label, title) => opt(`aud-fx-${id}`, label, title, each(async (f, ctx) => (await media()).audioEffect(f, id, ctx)), { keywords: "effect audio volume speed" });
-  const cats = [
-    { id: "convert", label: "Convert", icon: ArrowRightLeft, options: [
-      conv("mp3", "MP3", "Plays everywhere"), conv("wav", "WAV", "Uncompressed"), conv("m4a", "M4A", "AAC; small and clear"),
-      conv("ogg", "OGG", "Vorbis"), conv("flac", "FLAC", "Lossless"), conv("opus", "OPUS", "Best for voice"),
-    ] },
-    { id: "compress", label: "Compress", icon: Shrink, options: [rate(64), rate(96), rate(128), rate(192)] },
-    { id: "trim", label: "Trim", icon: Scissors, options: [
-      opt("aud-trim", "Trim…", "Keep only part of the recording", each(async (f, ctx) => {
-        const { start, end } = await ctx.trim(f, "audio");
-        return (await media()).trimMedia(f, start, end, "audio", ctx);
-      }), { keywords: "trim cut clip shorten", opensEditor: true }),
-    ] },
-    { id: "effects", label: "Effects", icon: Sparkles, options: [
-      fx("normalize", "Normalize", "Even out the loudness"), fx("louder", "Louder", "Turn it up"), fx("quieter", "Quieter", "Turn it down"),
-      fx("mono", "Mono", "Mix down to one channel"), fx("faster", "1.25×", "Play 1.25× faster"), fx("fast", "1.5×", "Play 1.5× faster"),
-      fx("slow", "0.8×", "Play slower"), fx("fade", "Fade in", "Fade in over 1.5 seconds"),
-    ] },
-  ];
-  if (multi) {
-    cats.push({ id: "merge", label: "Join", icon: Layers, options: [
-      opt("aud-merge", "Join", "Join into one MP3, in this order", async (files, ctx) => [await (await media()).mergeAudio(files, ctx)], { keywords: "merge join combine" }),
-      zipAll(),
-    ] });
-  }
-  return cats;
-}
-
 /* ── Documents ──────────────────────────────────────────── */
 function docCats(files) {
   const exts = new Set(files.map((f) => extOf(f.name)));
@@ -282,8 +209,8 @@ function zipAll() {
   }, { keywords: "zip archive compress bundle" });
 }
 
-const CATS = { image: imageCats, pdf: pdfCats, video: videoCats, audio: audioCats, docx: docCats, text: docCats };
-const KIND_ICON = { image: Crop, pdf: FileStack, video: Scissors, audio: AudioLines, docx: FileText, text: FileText };
+const CATS = { image: imageCats, pdf: pdfCats, docx: docCats, text: docCats };
+const KIND_ICON = { image: Crop, pdf: FileStack, docx: FileText, text: FileText };
 
 // The rings for whatever was dropped. Options of a category apply to the
 // files of that kind; for a mix, each kind gets one category.
@@ -336,8 +263,6 @@ export function searchOptions(menu, query) {
 const SAMPLE = {
   image: [{ name: "a.png", type: "image/png" }, { name: "b.png", type: "image/png" }],
   pdf: [{ name: "a.pdf" }, { name: "b.pdf" }],
-  video: [{ name: "a.mp4" }],
-  audio: [{ name: "a.mp3" }, { name: "b.mp3" }],
 };
 const DOC_SOURCES = [["docx", "Word"], ["md", "Markdown"], ["html", "HTML"], ["csv", "CSV"], ["json", "JSON"], ["txt", "Text"]];
 

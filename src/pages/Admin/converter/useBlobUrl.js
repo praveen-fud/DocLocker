@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 // Types safe to show inside DocLocker. A blob: URL is same-origin, so an
 // HTML or SVG file opened from one would run inside the workspace; those
 // are offered as downloads only.
-const SHOWABLE = /^(image\/(png|jpeg|webp|gif|avif|bmp|x-icon)|application\/pdf|video\/(mp4|webm|quicktime)|audio\/.+|text\/plain)$/;
+const SHOWABLE = /^(image\/(png|jpeg|webp|gif|avif|bmp|x-icon)|application\/pdf|text\/plain)$/;
 
 export const canShow = (type = "") => SHOWABLE.test(type.split(";")[0].trim().toLowerCase());
 
