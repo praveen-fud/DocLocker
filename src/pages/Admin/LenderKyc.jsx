@@ -2,7 +2,7 @@
 // what they cover, and their ID / authorisation documents.
 import { lazy, Suspense, useRef, useState } from "react";
 import { CheckCircle, Download, Eye, FileText, MapPin, RefreshCw, ShieldAlert, Trash2, Upload } from "lucide-react";
-import { DOC_ACCEPT, DOC_KINDS, PRODUCT_TYPES, docKindLabel, fileProblem } from "../../utils/lenderKyc";
+import { DOC_ACCEPT, DOC_KINDS, PRODUCT_TYPES, docKindLabel, docKindPhrase, fileProblem } from "../../utils/lenderKyc";
 import { GOOGLE_MAPS_KEY, googleMapsAuthFailed } from "../../utils/googleMaps";
 import "./LenderKyc.css";
 
@@ -145,7 +145,8 @@ export function LenderDocuments({ documents, onAdd, onRemove, onOpen, busy }) {
   const [kind, setKind] = useState("employee_id");
   const [error, setError] = useState("");
   const inputRef = useRef(null);
-  const hasProof = documents.some((d) => DOC_KINDS.find((k) => k.value === d.kind)?.proof);
+  const hasProof = documents.some((d) => d.status !== "rejected" && DOC_KINDS.find((k) => k.value === d.kind)?.proof);
+  const rejected = documents.filter((d) => d.status === "rejected");
 
   const pick = async (e) => {
     const file = e.target.files?.[0];
@@ -162,17 +163,28 @@ export function LenderDocuments({ documents, onAdd, onRemove, onOpen, busy }) {
       <legend>KYC documents</legend>
       <p className={`lk-kyc ${hasProof ? "is-ok" : "is-missing"}`}>
         {hasProof ? <CheckCircle size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
-        {hasProof ? "ID proof on file — KYC complete." : "Add their Employee ID card or an Authorisation letter from the lender to complete KYC."}
+        {hasProof ? "ID proof on file." : "Add an Employee ID card or an Authorisation letter from the lender to complete KYC."}
       </p>
+      {rejected.length > 0 && (
+        <p className="lk-kyc is-rejected" role="alert">
+          <ShieldAlert size={14} aria-hidden="true" />
+          {rejected.length === 1 ? "1 document was rejected." : `${rejected.length} documents were rejected.`} Upload a new one of the same type to replace it.
+        </p>
+      )}
 
       {documents.length > 0 && (
         <ul className="lk-doclist">
           {documents.map((d, i) => (
-            <li key={d.id || `${d.name}-${i}`} className="lk-doc">
+            <li key={d.id || `${d.name}-${i}`} className={`lk-doc${d.status === "rejected" ? " is-rejected" : ""}`}>
               <FileText size={16} aria-hidden="true" className="lk-doc-icon" />
               <span className="lk-doc-text">
                 <strong>{docKindLabel(d.kind)}</strong>
                 <span>{d.name}{d.size ? ` · ${Math.max(1, Math.round(d.size / 1024))} KB` : ""}{!onOpen ? " · uploads when you create the officer" : ""}</span>
+                {d.rejection && (
+                  <span className="lk-doc-rejection">
+                    Rejected: {d.rejection.reasonLabel}{d.rejection.note ? ` — ${d.rejection.note}` : ""}. Upload a new {docKindPhrase(d.kind)}.
+                  </span>
+                )}
               </span>
               {onOpen && (
                 <>

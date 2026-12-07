@@ -4,10 +4,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle, ArrowLeft, CheckCircle, Circle, Download, Eye, FileImage, FileText, History, Mail, MapPin,
-  Pencil, Phone, RefreshCw, Send, ShieldAlert, ShieldCheck, X,
+  Pencil, Phone, RefreshCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, Undo2, X,
 } from "lucide-react";
 import { getBankLogo } from "../../utils/bankOptions";
-import { docKindLabel, fetchLenderDocumentBlob, fetchLenderProfile, openLenderDocument } from "../../utils/lenderKyc";
+import {
+  REJECT_REASONS, docKindLabel, docKindPhrase, fetchLenderDocumentBlob, fetchLenderProfile, openLenderDocument,
+  rejectLenderDocument, undoRejectLenderDocument,
+} from "../../utils/lenderKyc";
 import { getAuditLog } from "../../utils/driveApi";
 import { STATUS, initials, pct } from "../../utils/lenderStats";
 import "./LenderProfile.css";
@@ -19,7 +22,7 @@ const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ma
 const isImage = (d) => /^image\//.test(d.mimeType || "");
 
 // A KYC document shown inside DocLocker (PDF or photo), with download.
-function DocViewer({ bankerId, doc, onClose }) {
+function DocViewer({ bankerId, doc, onClose, onReject }) {
   const [url, setUrl] = useState(null);
   const [error, setError] = useState("");
   const onCloseRef = useRef(onClose);
@@ -39,6 +42,9 @@ function DocViewer({ bankerId, doc, onClose }) {
       <div className="lpf-viewer" role="dialog" aria-modal="true" aria-label={doc.name}>
         <header className="lpf-viewer-head">
           <span><strong>{docKindLabel(doc.kind)}</strong><small>{doc.name} · {size(doc.size)}</small></span>
+          {doc.status === "rejected"
+            ? <span className="lpf-doc-flag"><ThumbsDown size={13} /> Rejected</span>
+            : <button type="button" className="lpf-btn is-danger" onClick={() => onReject(doc)}><ThumbsDown size={15} /> Reject</button>}
           <button type="button" className="lpf-btn is-quiet" onClick={() => openLenderDocument(bankerId, doc, { download: true }).catch((e) => setError(e.message))}><Download size={15} /> Download</button>
           <button type="button" className="lpf-icon" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </header>
@@ -49,6 +55,76 @@ function DocViewer({ bankerId, doc, onClose }) {
                 : <iframe src={url} title={doc.name} />}
         </div>
       </div>
+    </div>,
+    document.querySelector(".admin-shell") || document.body,
+  );
+}
+
+// Send a KYC document back with a reason; the lender must upload a new one.
+function RejectDialog({ bankerId, doc, lenderName, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onCloseRef.current(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!reason) { setError("Choose why the document is being rejected."); return; }
+    if (reason === "other" && note.trim().length < 3) { setError("Write what is wrong with the document."); return; }
+    setBusy(true);
+    setError("");
+    try {
+      const r = await rejectLenderDocument(bankerId, doc.id, reason, note.trim());
+      if (!r.success) { setError(r.error || "Couldn’t reject the document."); return; }
+      onDone(r.document);
+    } catch (err) {
+      setError(err.message || "Couldn’t reject the document.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return createPortal(
+    <div className="lpf-viewer-backdrop lpf-reject-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <form className="lpf-reject" role="dialog" aria-modal="true" aria-labelledby="lpf-reject-title" onSubmit={submit}>
+        <header>
+          <span className="lpf-reject-icon" aria-hidden="true"><ThumbsDown size={18} /></span>
+          <span>
+            <h3 id="lpf-reject-title">Reject the {docKindPhrase(doc.kind)}</h3>
+            <small>{doc.name}</small>
+          </span>
+          <button type="button" className="lpf-icon" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </header>
+        <fieldset className="lpf-reasons">
+          <legend>What’s wrong with it?</legend>
+          {REJECT_REASONS.map((r) => (
+            <label key={r.value} className={reason === r.value ? "is-on" : ""}>
+              <input type="radio" name="reason" value={r.value} checked={reason === r.value} onChange={() => { setReason(r.value); setError(""); }} />
+              <span><strong>{r.label}</strong><small>{r.hint}</small></span>
+            </label>
+          ))}
+        </fieldset>
+        <label className="lpf-reject-note">
+          <span>Note for {lenderName}{reason === "other" ? "" : " (if needed)"}</span>
+          <textarea rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Upload a clear photo of the front of your ID card" />
+        </label>
+        <p className="lpf-reject-fine">
+          <ShieldAlert size={14} aria-hidden="true" />
+          They’ll see this reason the next time they open DocLocker, and can’t open student files until they upload a new one.
+        </p>
+        {error && <p className="bl-msg bl-msg--err" role="alert">{error}</p>}
+        <footer>
+          <button type="button" className="lpf-btn is-quiet" onClick={onClose}>Cancel</button>
+          <button type="submit" className="lpf-btn is-danger" disabled={busy}>
+            {busy ? <RefreshCw size={15} className="spin" /> : <ThumbsDown size={15} />} Reject and ask to re-upload
+          </button>
+        </footer>
+      </form>
     </div>,
     document.querySelector(".admin-shell") || document.body,
   );
@@ -73,6 +149,17 @@ export default function LenderProfile({
   const [fresh, setFresh] = useState(null);
   const [activity, setActivity] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [rejecting, setRejecting] = useState(null);
+  const [docMsg, setDocMsg] = useState(null);
+
+  const reloadKyc = () => fetchLenderProfile(banker.id).then((r) => { if (r.success) setFresh(r); }).catch(() => {});
+  const undoReject = async (d) => {
+    setDocMsg(null);
+    const r = await undoRejectLenderDocument(banker.id, d.id).catch((e) => ({ success: false, error: e.message }));
+    if (!r.success) { setDocMsg({ type: "err", text: r.error || "Couldn’t undo the rejection." }); return; }
+    setDocMsg({ type: "ok", text: `${docKindLabel(d.kind)} accepted again.` });
+    reloadKyc();
+  };
 
   // The latest details and documents (someone may have just edited them)
   useEffect(() => {
@@ -101,7 +188,8 @@ export default function LenderProfile({
   );
   const name = p.contactName || banker.name;
   const pinned = p.latitude != null && p.longitude != null;
-  const proof = documents.some((d) => d.kind === "employee_id" || d.kind === "authorisation_letter");
+  const proof = documents.some((d) => d.status !== "rejected" && (d.kind === "employee_id" || d.kind === "authorisation_letter"));
+  const rejectedDocs = documents.filter((d) => d.status === "rejected");
   const checklist = [
     { label: "Designation", ok: Boolean(p.designation) },
     { label: "Mobile number", ok: Boolean(p.mobile) },
@@ -109,6 +197,7 @@ export default function LenderProfile({
     { label: "Branch address", ok: Boolean(p.branchAddress), optional: true },
     { label: "Branch pinned on the map", ok: pinned, optional: true },
     { label: "Employee ID or authorisation letter", ok: proof },
+    ...(rejectedDocs.length ? [{ label: `Re-upload ${rejectedDocs.length === 1 ? "the rejected document" : `${rejectedDocs.length} rejected documents`}`, ok: false }] : []),
   ];
   const types = p.products?.types || [];
 
@@ -226,9 +315,11 @@ export default function LenderProfile({
               {documents.length === 0 ? (
                 <p className="lpf-empty"><ShieldAlert size={16} /> No documents uploaded yet. An Employee ID card or an Authorisation letter completes their KYC.</p>
               ) : (
+                <>
+                {docMsg && <p className={`bl-msg bl-msg--${docMsg.type}`} role="status">{docMsg.text}</p>}
                 <ul className="lpf-docs">
                   {documents.map((d) => (
-                    <li key={d.id} className="lpf-doc">
+                    <li key={d.id} className={`lpf-doc${d.status === "rejected" ? " is-rejected" : ""}`}>
                       <span className={`lpf-doc-icon${isImage(d) ? " is-image" : ""}`} aria-hidden="true">{isImage(d) ? <FileImage size={22} /> : <FileText size={22} />}</span>
                       <span className="lpf-doc-text">
                         <strong>{docKindLabel(d.kind)}</strong>
@@ -238,10 +329,22 @@ export default function LenderProfile({
                       <span className="lpf-doc-actions">
                         <button type="button" className="lpf-btn is-quiet is-sm" onClick={() => setViewing(d)}><Eye size={14} /> View</button>
                         <button type="button" className="lpf-icon" onClick={() => openLenderDocument(banker.id, d, { download: true })} aria-label={`Download ${d.name}`}><Download size={15} /></button>
+                        {d.status !== "rejected" && (
+                          <button type="button" className="lpf-icon is-danger" onClick={() => setRejecting(d)} aria-label={`Reject ${d.name}`} title="Reject and ask to re-upload"><ThumbsDown size={15} /></button>
+                        )}
                       </span>
+                      {d.rejection && (
+                        <div className="lpf-doc-rejection">
+                          <span className="lpf-doc-flag"><ThumbsDown size={12} /> Rejected — waiting for a new upload</span>
+                          <p><strong>{d.rejection.reasonLabel}</strong>{d.rejection.note ? ` · ${d.rejection.note}` : ""}</p>
+                          <small>by {d.rejection.by || "staff"}, {when(d.rejection.at)}</small>
+                          <button type="button" className="lpf-link" onClick={() => undoReject(d)}><Undo2 size={13} /> Undo</button>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
+                </>
               )}
             </Section>
           </section>
@@ -291,7 +394,20 @@ export default function LenderProfile({
         </div>
       </div>
 
-      {viewing && <DocViewer bankerId={banker.id} doc={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <DocViewer bankerId={banker.id} doc={viewing} onClose={() => setViewing(null)} onReject={(d) => { setViewing(null); setRejecting(d); }} />}
+      {rejecting && (
+        <RejectDialog
+          bankerId={banker.id}
+          doc={rejecting}
+          lenderName={name}
+          onClose={() => setRejecting(null)}
+          onDone={(d) => {
+            setRejecting(null);
+            setDocMsg({ type: "ok", text: `${docKindLabel(d.kind)} rejected. ${name} will be asked to upload a new one before opening student files.` });
+            reloadKyc();
+          }}
+        />
+      )}
     </div>
   );
 }

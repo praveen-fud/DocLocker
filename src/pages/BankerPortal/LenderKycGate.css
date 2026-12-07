@@ -79,3 +79,10 @@
   .lkg-form { padding: 12px; }
   .lkg-actions .adm-btn { flex: 1 1 100%; }
 }
+
+/* Documents staff sent back */
+.lkg-rejected { display: flex; gap: 12px; padding: 14px 16px; border: 1px solid rgba(220, 38, 38, 0.3); border-radius: 14px; background: #fff5f5; color: #7f1d1d; }
+.lkg-rejected > svg { flex: none; margin-top: 2px; color: #dc2626; }
+.lkg-rejected strong { display: block; font-size: 14px; color: #991b1b; }
+.lkg-rejected ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+.lkg-rejected small { font-size: 12px; color: #9f1239; }

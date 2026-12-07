@@ -225,6 +225,7 @@ export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare, 
     if (city && p.city !== city) return false;
     if (kyc === "done" && !b.kyc?.complete) return false;
     if (kyc === "missing" && b.kyc?.complete) return false;
+    if (kyc === "rejected" && !b.kyc?.rejected) return false;
     if (!needle) return true;
     return [b.name, b.email, b.bank, p.contactName, p.designation, p.branchName, p.city, p.lenderCode, p.mobile]
       .filter(Boolean).join(" ").toLowerCase().includes(needle);
@@ -236,7 +237,7 @@ export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare, 
         <label className="li-search"><Search size={15} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, branch, city, code, phone" aria-label="Search officers" /></label>
         <select value={bank} onChange={(e) => setBank(e.target.value)} aria-label="Lender"><option value="">All lenders</option>{banks.map((b) => <option key={b}>{b}</option>)}</select>
         <select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City"><option value="">All cities</option>{cities.map((c) => <option key={c}>{c}</option>)}</select>
-        <select value={kyc} onChange={(e) => setKyc(e.target.value)} aria-label="KYC"><option value="">Any KYC status</option><option value="done">KYC complete</option><option value="missing">KYC incomplete</option></select>
+        <select value={kyc} onChange={(e) => setKyc(e.target.value)} aria-label="KYC"><option value="">Any KYC status</option><option value="done">KYC complete</option><option value="missing">KYC incomplete</option><option value="rejected">Re-upload needed</option></select>
         <span className="li-count">{list.length} of {bankers.length}</span>
       </div>
 
@@ -255,7 +256,7 @@ export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare, 
                     <small>{p.designation || "Designation not added"}</small>
                   </span>
                   <span className={`li-kyc ${b.kyc?.complete ? "is-ok" : "is-missing"}`}>
-                    {b.kyc?.complete ? <><ShieldCheck size={12} aria-hidden="true" /> KYC</> : <><AlertTriangle size={12} aria-hidden="true" /> KYC incomplete</>}
+                    {b.kyc?.complete ? <><ShieldCheck size={12} aria-hidden="true" /> KYC</> : b.kyc?.rejected ? <><AlertTriangle size={12} aria-hidden="true" /> Re-upload needed</> : <><AlertTriangle size={12} aria-hidden="true" /> KYC incomplete</>}
                   </span>
                 </header>
                 <div className="li-officer-bank">

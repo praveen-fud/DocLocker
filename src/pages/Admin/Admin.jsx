@@ -5170,6 +5170,13 @@ const AUDIT_ACTION_LABELS = {
   "loan_status.update": "Updated loan status",
   "banker_access.grant": "Granted bank access",
   "banker_access.revoke": "Revoked bank access",
+  "lender.profile_create": "Added lender KYC details",
+  "lender.profile_update": "Updated lender KYC details",
+  "lender.document_upload": "Uploaded a lender KYC document",
+  "lender.document_view": "Opened a lender KYC document",
+  "lender.document_remove": "Removed a lender KYC document",
+  "lender.document_reject": "Rejected a lender KYC document",
+  "lender.document_unreject": "Undid a KYC document rejection",
   "banker_access.request": "Requested bank access",
   "banker_access.approve": "Approved bank access request",
   "banker_access.reject": "Rejected bank access request",
@@ -5874,6 +5881,8 @@ const BANK_ACTIVITY_ACTION_LABELS = {
   "lender.document_upload": "Uploaded a lender KYC document",
   "lender.document_view": "Opened a lender KYC document",
   "lender.document_remove": "Removed a lender KYC document",
+  "lender.document_reject": "Rejected a lender KYC document",
+  "lender.document_unreject": "Undid a KYC document rejection",
 };
 function bankActivityActionLabel(action) {
   return BANK_ACTIVITY_ACTION_LABELS[action] || action;
@@ -6674,7 +6683,7 @@ export default function Admin() {
       : { title: "Company", sub: "Your company’s details, logo and signup link" },
     documents: { title: "Document Management", sub: "Every student document, sorted into folders by type" },
     docReader: { title: "Document Reader", sub: "Extract structured data from a 10th or 12th certificate, passport, Aadhaar or PAN card in seconds" },
-    converter: { title: "File Converter", sub: "Convert, compress, crop, trim and merge files right here. Nothing is uploaded." },
+    converter: { title: "File Converter", sub: "Convert, compress, crop and merge images, PDFs and documents right here. Nothing is uploaded." },
     audit:    { title: "Audit Log", sub: "Who did what, and when" },
     bankActivity: { title: "Bank Activity", sub: "Student, advisor, and banker actions, grouped by lender" },
   };

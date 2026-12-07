@@ -41,3 +41,9 @@
 .lk-pin { font-size: 12.5px; color: var(--text-muted); }
 .lk-pin.is-set { font-weight: 600; color: var(--success-text); }
 .lk-group .bmp { margin-bottom: 12px; }
+
+/* Rejected documents (staff sent them back) */
+.lk-kyc.is-rejected { background: var(--danger-bg, #fef2f2); color: var(--danger-text, #b91c1c); }
+.lk-doc.is-rejected { border-color: rgba(220, 38, 38, 0.35); background: #fff7f7; }
+.lk-doc.is-rejected .lk-doc-icon { color: #dc2626; }
+.lk-doc-text .lk-doc-rejection { color: #b91c1c; font-weight: 600; }

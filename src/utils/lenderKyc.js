@@ -11,6 +11,8 @@ export const DOC_KINDS = [
   { value: "other", label: "Other document" },
 ];
 export const docKindLabel = (v) => DOC_KINDS.find((k) => k.value === v)?.label || v;
+// Mid-sentence form: "employee ID card", "authorisation letter"
+export const docKindPhrase = (v) => docKindLabel(v).replace(/^./, (c) => c.toLowerCase());
 export const DOC_ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp";
 export const MAX_DOC_BYTES = 10 * 1024 * 1024;
 
@@ -50,6 +52,21 @@ export function fileProblem(file) {
 export const fetchLenderProfile = (id) => callAPI("GET", `/api/admins/${encodeURIComponent(id)}/lender-profile`);
 export const saveLenderProfile = (id, profile) => callAPI("PUT", `/api/admins/${encodeURIComponent(id)}/lender-profile`, profile);
 export const removeLenderDocument = (id, docId) => callAPI("DELETE", `/api/admins/${encodeURIComponent(id)}/lender-documents/${encodeURIComponent(docId)}`);
+
+// Staff send a document back; the lender must upload a new one.
+export const REJECT_REASONS = [
+  { value: "blank", label: "Blank or empty image", hint: "The file opens but shows nothing" },
+  { value: "unreadable", label: "Blurry or unreadable", hint: "Name, photo or details can't be read" },
+  { value: "wrong_document", label: "Wrong document", hint: "Not the ID or letter it was uploaded as" },
+  { value: "incomplete", label: "Cut off or incomplete", hint: "Part of the card or page is missing" },
+  { value: "name_mismatch", label: "Name does not match", hint: "The name differs from the lender contact" },
+  { value: "expired", label: "Expired", hint: "The ID or letter is no longer valid" },
+  { value: "other", label: "Other", hint: "Explain in the note" },
+];
+export const rejectLenderDocument = (id, docId, reason, note) =>
+  callAPI("POST", `/api/admins/${encodeURIComponent(id)}/lender-documents/${encodeURIComponent(docId)}/reject`, { reason, note });
+export const undoRejectLenderDocument = (id, docId) =>
+  callAPI("DELETE", `/api/admins/${encodeURIComponent(id)}/lender-documents/${encodeURIComponent(docId)}/reject`);
 
 export async function uploadLenderDocument(id, kind, file) {
   const form = new FormData();
