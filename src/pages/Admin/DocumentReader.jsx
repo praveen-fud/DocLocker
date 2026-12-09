@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { extractDocument, extractDocumentInBackground } from "../../utils/driveApi";
 import BankStatementResult from "./BankStatementResult";
+import ItrResult from "./ItrResult";
 import "./DocumentReader.css";
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -89,6 +90,18 @@ const DOC_TYPES = [
     background: true,
     timing: "Digital PDFs: under a second · scans: 3–6 seconds a page",
   },
+  {
+    id: "itr",
+    label: "Income Tax Return",
+    hint: "ITR-V, full return or Form 16 — one year",
+    icon: FileText,
+    maxFiles: 4,
+    filesHint: "Up to 4 files for one year",
+    accept: ".pdf,.jpg,.jpeg,.png,.tiff,.tif,.bmp,.webp",
+    // Scans go through OCR (up to a minute), so it's read as a background job
+    background: true,
+    timing: "e-filed PDFs: about a second · scans and photos: 5–60 seconds",
+  },
 ];
 
 // What the reader checks on each type, in plain words. Mirrors the
@@ -100,6 +113,7 @@ const TYPE_CHECKS = {
   aadhaar: ["Front and back of the card", "Aadhaar number check digit", "Address and PIN code", "Full number only with consent"],
   pan: ["PAN number and holder type", "Surname letter matched to the PAN", "Name and father's name", "Date of birth"],
   bank_statement: ["Salary and other regular income", "Every running loan and its EMI", "FOIR, money left each month and red flags", "Running balance checked row by row"],
+  itr: ["Income for the year and per month", "Filed on time, and e-verified", "Tax paid and tax still due", "Business, balance sheet and Form 16 when included"],
 };
 
 // Grid order per type, plus the one long free-text field (if any) that
@@ -116,6 +130,8 @@ const FIELD_KEYS = {
   pan: { grid: ["pan_number", "name", "father_name", "date_of_birth"] },
   bank_statement: { grid: ["account_holder", "account_bank", "period_from", "avg_monthly_income",
     "monthly_emi_obligation", "foir", "avg_monthly_surplus", "risk"] },
+  itr: { grid: ["name", "pan", "assessment_year", "itr_form", "taxable_total_income", "monthly_income",
+    "filed_on_time", "e_verified", "outstanding_tax_due"] },
 };
 const fieldKeysFor = (kind) => {
   const k = FIELD_KEYS[kind] || FIELD_KEYS.pan;
@@ -143,6 +159,8 @@ const FIELD_LABELS = {
   account_holder: "Account Holder", account_bank: "Bank", period_from: "Statement Period",
   avg_monthly_income: "Monthly Income", monthly_emi_obligation: "EMIs per Month (each loan)",
   foir: "FOIR", avg_monthly_surplus: "Money Left Each Month", risk: "Risk and Red Flags",
+  pan: "PAN", assessment_year: "Assessment Year", itr_form: "ITR Form", taxable_total_income: "Income for the Year",
+  monthly_income: "Income a Month", filed_on_time: "Filed on Time", e_verified: "e-Verified", outstanding_tax_due: "Tax Still Due",
 };
 
 function labelFor(key) {
@@ -727,7 +745,7 @@ export default function DocumentReader() {
               <h3>Reading the {activeType.label.toLowerCase()}…</h3>
               <p>
                 {activeType.background
-                  ? `${elapsed >= 60 ? `${Math.floor(elapsed / 60)} min ${elapsed % 60}s` : `${elapsed}s`} so far. A scanned statement takes 3–6 seconds a page, so a long one can take several minutes — you can keep working on this page.`
+                  ? `${elapsed >= 60 ? `${Math.floor(elapsed / 60)} min ${elapsed % 60}s` : `${elapsed}s`} so far. ${docType === "itr" ? "An e-filed PDF takes about a second; a scanned return or photo up to a minute" : "A scanned statement takes 3–6 seconds a page, so a long one can take several minutes"} — you can keep working on this page.`
                   : `${elapsed}s so far. Certificates and large passport scans take the longest.`}
               </p>
             </div>
@@ -745,7 +763,9 @@ export default function DocumentReader() {
                 </div>
               </div>
 
-              {kind === "bank_statement" ? <BankStatementResult result={result} /> : (<>
+              {kind === "bank_statement" ? <BankStatementResult result={result} /> : kind === "itr" ? (
+                <ItrResult flat={result.flat} flags={result.full?.flags || []} review={result.full?.review || {}} form16={result.full?.form16} challan={result.full?.challan} notes={result.full?.notes || ""} />
+              ) : (<>
               <dl className="docr-stats">
                 {resultStats.map((st) => (
                   <div key={st.key} className={`docr-stat is-${st.tone}`}>

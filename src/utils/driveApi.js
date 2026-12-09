@@ -428,7 +428,26 @@ export async function replaceStudentDocument({ studentKey, fileId, file }) {
     err.rejected = Boolean(data.rejected);
     throw err;
   }
-  return { id: data.fileId, name: data.fileName, webViewLink: data.webViewLink || null, parsedData: data.parsedData || null };
+  return { id: data.fileId, name: data.fileName, webViewLink: data.webViewLink || null, parsedData: data.parsedData || null, reader: data.reader || null };
+}
+
+// Staff: read a bank statement already in the student's file → the analysis
+// to keep on the student (extractions). password: for a locked PDF.
+// docType: bank_statement (default) or itr; fileIds: every page of the slot.
+export async function analyseStudentDocument({ studentKey, fileId, fileIds = [], docType = 'bank_statement', password = '' }) {
+  const res = await fetch(`${API_URL}/api/documents/analyse`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ studentName: studentKey, fileId, docType, ...(fileIds.length > 1 && { fileIds }), ...(password && { password }) }),
+    signal: AbortSignal.timeout(10 * 60 * 1000),
+  });
+  const data = await res.json().catch(() => ({ success: false, error: `Couldn't read the document (${res.status})` }));
+  if (!data.success) {
+    const err = new Error(data.error || "Couldn't read the document");
+    err.locked = Boolean(data.locked);
+    throw err;
+  }
+  return data.extraction;
 }
 
 export async function deleteStudentDocument({ studentKey, fileId }) {

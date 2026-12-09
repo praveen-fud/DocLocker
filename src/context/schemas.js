@@ -31,6 +31,12 @@ const AADHAAR_READER = {
   ],
 };
 const PAN_READER = { reader: "pan" };
+// Bank statements are checked on upload (a wrong file is rejected) and read
+// for income, EMIs and red flags, which staff see on the student's profile.
+const BANK_READER = { reader: "bank_statement", readerNote: "Checked on upload" };
+// Income tax returns too. One year can be several files (the ITR-V, the
+// full return, Form 16): they're read together.
+const ITR_READER = { reader: "itr", readerNote: "Checked on upload", multiple: true, maxFiles: 3 };
 
 export const DOCUMENT_SCHEMA = {
   applicant: {
@@ -272,21 +278,25 @@ export const CO_APPLICANT_SCHEMA = {
       label: "Last 6 Month Bank Statement (salary a/c)",
       rename: "Bank_Statement_6Months",
       accept: ".pdf,.jpg,.jpeg,.png,.doc,.docx",
+      ...BANK_READER,
     },
     {
       id: "form16_itr_y1",
+      ...ITR_READER,
       label: "Form 16 / ITR - Year 1 (Latest)",
       rename: "Form16_ITR_Year1",
       accept: ".pdf,.jpg,.jpeg,.png,.doc,.docx",
     },
     {
       id: "form16_itr_y2",
+      ...ITR_READER,
       label: "Form 16 / ITR - Year 2",
       rename: "Form16_ITR_Year2",
       accept: ".pdf,.jpg,.jpeg,.png,.doc,.docx",
     },
     {
       id: "form16_itr_y3",
+      ...ITR_READER,
       label: "Form 16 / ITR - Year 3 (optional)",
       rename: "Form16_ITR_Year3",
       accept: ".pdf,.jpg,.jpeg,.png,.doc,.docx",
@@ -319,21 +329,25 @@ export const CO_APPLICANT_SCHEMA = {
       label: "Last 6 Month Bank Statement",
       rename: "Bank_Statement_6Months",
       accept: ".pdf,.jpg,.jpeg,.png,.doc,.docx",
+      ...BANK_READER,
     },
     {
       id: "itr_y1",
+      ...ITR_READER,
       label: "ITR Acknowledgement - Year 1 (Latest)",
       rename: "ITR_Year1",
       accept: ".pdf,.doc,.docx,.jpg,.jpeg,.png",
     },
     {
       id: "itr_y2",
+      ...ITR_READER,
       label: "ITR Acknowledgement - Year 2",
       rename: "ITR_Year2",
       accept: ".pdf,.doc,.docx,.jpg,.jpeg,.png",
     },
     {
       id: "itr_y3",
+      ...ITR_READER,
       label: "ITR Acknowledgement - Year 3 (optional)",
       rename: "ITR_Year3",
       accept: ".pdf,.doc,.docx,.jpg,.jpeg,.png",

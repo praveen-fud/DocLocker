@@ -1,0 +1,138 @@
+/* Bank statement analysis on the student profile (BankAnalysis.jsx) */
+
+.bka { margin-bottom: 16px; }
+.bka-empty { margin: 4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--text-muted); }
+
+.bka-statement { --bka-tone: var(--warning); --bka-tint: var(--warning-bg); padding: 16px; border: 1px solid var(--border-dim); border-radius: 14px; background: var(--bg-surface); }
+.bka-statement + .bka-statement { margin-top: 12px; }
+.bka-statement.is-good { --bka-tone: var(--success); --bka-tint: var(--success-bg); }
+.bka-statement.is-risk { --bka-tone: var(--danger); --bka-tint: var(--danger-bg); }
+.bka-tab .bka-statement { padding: 0; border: 0; }
+
+.bka-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bka-bank { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 11px; background: var(--primary-tint); color: var(--primary); }
+.bka-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.bka-who strong { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; color: var(--text-primary); }
+.bka-who > span { font-size: 12.5px; color: var(--text-muted); }
+.bka-rel { padding: 1px 8px; border-radius: 999px; background: var(--bg-hover); font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+.bka-verdict { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--bka-tint); font-size: 13px; font-weight: 700; color: var(--bka-tone); }
+.bka-verdict.is-fair { color: var(--warning-text); }
+
+/* The four figures lenders ask about */
+.bka-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin: 14px 0 0; border: 1px solid var(--border-dim); border-radius: 12px; background: var(--border-dim); overflow: hidden; }
+.bka-kpis > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 12px 14px; background: var(--bg-raised); }
+.bka-kpis dt { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.bka-kpis dd { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 800; line-height: 1.15; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.bka-kpis dd span { margin-left: 2px; font-family: var(--font-body); font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.bka-kpis small { font-size: 12px; line-height: 1.35; color: var(--text-secondary); }
+.bka-kpi-room { background: var(--primary-tint-strong) !important; }
+.bka-kpi-room dd { color: var(--primary); }
+
+/* FOIR meter with the lender line */
+.bka-foir { margin-top: 4px; }
+.bka-foir-track { position: relative; height: 8px; border-radius: 999px; background: var(--border-subtle); }
+.bka-foir-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--text-muted); }
+.bka-foir.is-good .bka-foir-fill { background: var(--success); }
+.bka-foir.is-fair .bka-foir-fill { background: var(--warning); }
+.bka-foir.is-risk .bka-foir-fill { background: var(--danger); }
+.bka-foir-limit { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--navy); }
+.bka-foir-scale { position: relative; display: flex; justify-content: space-between; margin-top: 4px; font-size: 10.5px; color: var(--text-muted); }
+.bka-foir-scale span:nth-child(2) { position: absolute; transform: translateX(-50%); font-weight: 700; color: var(--navy); }
+
+/* Months + balance facts */
+.bka-mid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+.bka-flow { margin: 0; padding: 12px 14px 8px; border: 1px solid var(--border-dim); border-radius: 12px; }
+.bka-flow figcaption { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.bka-legend { display: inline-flex; gap: 12px; font-weight: 500; color: var(--text-muted); }
+.bka-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.bka-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.bka-legend i.is-in, .bka-bar.is-in { background: var(--primary); }
+.bka-legend i.is-out, .bka-bar.is-out { background: var(--gold); }
+.bka-flow-bars { display: flex; align-items: stretch; gap: 6px; height: 132px; margin: 10px 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border-subtle); }
+.bka-flow-bars li { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; border-radius: 8px; outline: none; }
+.bka-flow-pair { display: flex; align-items: flex-end; justify-content: center; gap: 2px; flex: 1; padding: 0 2px; }
+.bka-bar { width: min(16px, 40%); min-height: 2px; border-radius: 4px 4px 0 0; transition: filter 0.15s; }
+.bka-flow-month { position: absolute; bottom: -20px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--text-muted); }
+.bka-flow { padding-bottom: 28px; }
+.bka-flow-bars li:hover, .bka-flow-bars li:focus-visible { background: var(--bg-hover); }
+.bka-flow-bars li:focus-visible { box-shadow: 0 0 0 2px var(--primary-ring); }
+.bka-tip { position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 3; display: none; flex-direction: column; gap: 1px; min-width: 118px; padding: 8px 10px; border-radius: 10px; background: var(--navy); box-shadow: var(--shadow-lift); font-size: 12px; color: #dbe3ff; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
+.bka-tip strong { color: #fff; }
+.bka-flow-bars li:hover .bka-tip, .bka-flow-bars li:focus-visible .bka-tip { display: flex; }
+
+.bka-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.bka-facts > div { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--bg-raised); }
+.bka-facts dt { font-size: 12px; color: var(--text-muted); }
+.bka-facts dd { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.bka-facts dd.is-neg { color: var(--danger); }
+.bka-facts dd.is-pos { color: var(--success-text); }
+
+/* Flags and loans */
+.bka-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 14px; }
+.bka-flags, .bka-loans { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.bka-flags li { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--warning-bg); font-size: 13px; line-height: 1.4; color: var(--text-primary); }
+.bka-flags li svg { flex: none; margin-top: 2px; color: var(--warning); }
+.bka-flags li.is-high { background: var(--danger-bg); }
+.bka-flags li.is-high svg { color: var(--danger); }
+.bka-flags li.is-low { background: var(--info-bg); }
+.bka-flags li.is-low svg { color: var(--primary); }
+.bka-loans li { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid var(--border-dim); border-radius: 10px; }
+.bka-loans strong { font-size: 13.5px; color: var(--text-primary); }
+.bka-loans span { font-size: 12.5px; color: var(--text-secondary); }
+
+.bka-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border-subtle); font-size: 12.5px; color: var(--text-muted); }
+
+/* Not analysed yet */
+.bka-pending-head { margin: 14px 0 6px; font-size: 12.5px; font-weight: 700; color: var(--text-muted); }
+.bka-pending-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bka-pending { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px dashed var(--border-accent); border-radius: 12px; background: var(--primary-tint-strong); }
+.bka-pending-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--bg-surface); color: var(--primary); }
+.bka-pending-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 200px; }
+.bka-pending-text strong { font-size: 13.5px; color: var(--text-primary); }
+.bka-pending-text > span { font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.bka-pending-text .bka-pending-err { color: var(--danger); font-weight: 600; }
+.bka-pending-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bka-pw { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); color: var(--text-muted); }
+.bka-pw:focus-within { border-color: var(--primary); box-shadow: var(--teal-glow); }
+.bka-pw input { width: 140px; height: 32px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 13px; color: var(--text-primary); }
+
+/* Full detail on the Bank statement tab */
+.bka-tab { display: flex; flex-direction: column; gap: 16px; }
+.bka-tab .bka { margin-bottom: 0; }
+.bka-detail { margin-top: 14px; border-top: 1px solid var(--border-dim); }
+.bka-detail summary { padding: 12px 0 4px; font-size: 13.5px; font-weight: 700; color: var(--primary); cursor: pointer; }
+.bka-detail[open] summary { margin-bottom: 10px; }
+
+@media (max-width: 1100px) {
+  .bka-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bka-mid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .bka-kpis { grid-template-columns: 1fr; }
+  .bka-statement { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .bka-bar { transition: none; } }
+
+/* Income tax returns: income by year (ItrAnalysis.jsx) */
+.bka-kpis dd.bka-neg { color: var(--danger); }
+.itr-years { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 12px 14px; border: 1px solid var(--border-dim); border-radius: 12px; list-style: none; }
+.itr-years li { display: grid; grid-template-columns: 96px minmax(80px, 1fr) 72px auto; align-items: center; gap: 12px; min-width: 0; }
+.itr-ay { font-size: 12.5px; font-weight: 700; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.itr-bar-wrap { height: 12px; border-radius: 999px; background: var(--bg-hover); overflow: hidden; }
+.itr-bar { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+.itr-bar.is-fair { background: linear-gradient(90deg, var(--primary), var(--gold)); }
+.itr-bar.is-risk { background: var(--danger); }
+.itr-amount { font-size: 14px; font-weight: 700; color: var(--text-primary); text-align: right; font-variant-numeric: tabular-nums; }
+.itr-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.itr-chip { padding: 2px 8px; border-radius: 999px; background: var(--bg-hover); font-size: 11.5px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+.itr-chip.is-ok { background: var(--success-bg); color: var(--success-text); }
+.itr-chip.is-warn { background: var(--warning-bg); color: var(--warning-text); }
+.itr-chip.is-bad { background: var(--danger-bg); color: var(--danger); }
+@media (max-width: 700px) {
+  .itr-years li { grid-template-columns: 80px minmax(60px, 1fr) 64px; }
+  .itr-chips { grid-column: 1 / -1; }
+}
+
+/* Finances tab: one heading per kind of document */
+.sp-section-head { margin: 4px 0 10px; font-family: var(--font-display); font-size: 16px; font-weight: 800; color: var(--text-primary); }
+.bka-tab + .sp-section-head { margin-top: 22px; }

@@ -74,7 +74,7 @@ import {
   Handshake,
 } from "lucide-react";
 import { useStudent } from "../../context/StudentContext";
-import { getAllStudentsFromDrive, deleteStudent, updateLoanStatus, uploadSanctionLetter, recoverMetaFromPdf, restoreMeta, buildFolderKey, getAuditLog, downloadAllFiles, downloadBundle, replaceStudentDocument, deleteStudentDocument } from "../../utils/driveApi";
+import { getAllStudentsFromDrive, deleteStudent, updateLoanStatus, uploadSanctionLetter, recoverMetaFromPdf, restoreMeta, buildFolderKey, getAuditLog, downloadAllFiles, downloadBundle, replaceStudentDocument, deleteStudentDocument, analyseStudentDocument } from "../../utils/driveApi";
 import { DOC_GROUPS, GROUP_OF_FOLDER, folderOfField } from "./documentFolders";
 import DocumentViewer from "../../components/DocumentViewer/DocumentViewer";
 import FileUploadBox from "../../components/FileUploadBox/FileUploadBox";
@@ -90,6 +90,8 @@ import { useLenderStats } from "../../utils/lenderStats";
 import { priorBanksOf } from "../../utils/previousLenders";
 import { assessLoanChance } from "../../utils/loanChance";
 import { LoanChanceCard, PriorLendersCard } from "./StudentOverview";
+import { BankAnalysisTab, BankSnapshot } from "./BankAnalysis";
+import { ItrSnapshot, ItrTab } from "./ItrAnalysis";
 import BrandLogo from "../../components/BrandLogo/BrandLogo";
 import CountUp from "../../components/CountUp/CountUp";
 import { LenderMarquee } from "../Home/LandingVisuals";
@@ -112,6 +114,7 @@ import { callAPI, isAdminLevel, ROLE_LABELS, passwordProblem } from "../../utils
 import { companyLogoSrc } from "../../utils/company";
 import { buildIdentityReport } from "../../utils/identityCheck";
 import { buildDocumentChecks } from "../../utils/documentChecks";
+import { mergeExtractions } from "../../utils/readerAutoFill";
 import { getApplicationId } from "../../utils/applicationId";
 
 /* ─── Helpers ─────────────────────────────────────────────────── */
@@ -2292,6 +2295,11 @@ function applyStaffUpload(student, sectionKey, fieldId, record) {
   if (record) section[fieldId] = record; else delete section[fieldId];
   uploads[sectionKey] = section;
   const next = { ...student, uploads };
+  // A removed file takes what was read from it along
+  if (!record && student.extractions?.[`${sectionKey}.${fieldId}`]) {
+    next.extractions = { ...student.extractions };
+    delete next.extractions[`${sectionKey}.${fieldId}`];
+  }
   const parsed = record?.parsedData;
   if (!parsed) return next;
 
@@ -2319,7 +2327,7 @@ function applyStaffUpload(student, sectionKey, fieldId, record) {
 // Staff add a missing document (or another page) for a student, using the
 // same upload card as the student portal: locked-PDF check, compression,
 // the wrong-document check for ID slots, and the same file names.
-function StaffUploadDialog({ student, slot, onClose, onUploaded }) {
+function StaffUploadDialog({ student, slot, onClose, onUploaded, onExtracted }) {
   const [saveFailed, setSaveFailed] = useState(false);
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -2358,6 +2366,7 @@ function StaffUploadDialog({ student, slot, onClose, onUploaded }) {
             studentIdentifier=""
             subFolder={subFolder}
             uploadedFiles={student.uploads?.[sectionKey] || {}}
+            onExtracted={(fieldId, payload) => onExtracted?.(sectionKey, fieldId, payload)}
             onUploaded={(fieldId, record) => {
               setSaveFailed(false);
               Promise.resolve(onUploaded(sectionKey, fieldId, record)).then((ok) => { if (ok === false) setSaveFailed(true); });
@@ -2408,7 +2417,7 @@ function StudentProfile({
   student, position, onPrev, onNext, onClose, adminRole, bankers = [], isDuplicate,
   onLoanStatus, onUploadLetter, onEmailQueued, onEligibility, onShare, onOpenDrive, onRecover, onDelete, canManage,
   canEditAdvisor, onAdvisorSave, advisorOptions, canEditConsultancy, onConsultancySave, consultancySuggestions,
-  canUploadDocs, onStaffUpload, canManageDocs,
+  canUploadDocs, onStaffUpload, onStaffExtracted, canManageDocs,
 }) {
   const [tab, setTab] = useState("overview");
   // Super admin: replace or delete one file in a slot
@@ -2491,6 +2500,19 @@ function StudentProfile({
     closeRef.current?.focus({ preventScroll: true });
   }, []);
   const chance = useMemo(() => assessLoanChance(student), [student]);
+  const statements = chance.statements;
+  const itr = chance.itr;
+  const hasFinances = statements.read.length + statements.pending.length + itr.people.length + itr.pending.length > 0;
+  // Read a bank statement or ITR already on file (a locked statement needs
+  // its password; an ITR slot's pages are read together)
+  const analyseDocument = async (item, password) => {
+    const extraction = await analyseStudentDocument({
+      studentKey: student.studentKey || studentAuditTarget(student),
+      fileId: item.fileId, fileIds: item.fileIds || [], docType: item.docType || "bank_statement", password,
+    });
+    const ok = await onStaffExtracted?.(item.sectionKey, item.fieldId, extraction);
+    if (ok === false) throw new Error("The document was read, but it couldn’t be saved on the student. Refresh and try again.");
+  };
 
   // This student's audit trail, loaded the first time Activity (or the
   // overview preview) needs it.
@@ -2532,9 +2554,10 @@ function StudentProfile({
     setDocMsg(null);
     setDocBusy(f.id);
     try {
-      const rec = await replaceStudentDocument({ studentKey: pinKey, fileId: f.id, file });
+      const { reader, ...rec } = await replaceStudentDocument({ studentKey: pinKey, fileId: f.id, file });
       const old = student.uploads?.[sectionKey]?.[f.fieldId] || {};
       const ok = await onStaffUpload?.(sectionKey, f.fieldId, { ...old, ...rec });
+      if (reader?.extraction) await onStaffExtracted?.(sectionKey, f.fieldId, reader.extraction);
       setDocMsg(ok === false
         ? { type: "err", text: `${pageLabel(f, it, idx)} was replaced, but the checklist didn’t update. Refresh to see it.` }
         : { type: "ok", text: `${pageLabel(f, it, idx)} replaced.` });
@@ -2646,6 +2669,7 @@ function StudentProfile({
   const tabs = [
     { id: "overview", label: "Overview" },
     { id: "profile", label: "Profile" },
+    ...(hasFinances ? [{ id: "finances", label: "Finances", count: statements.pending.length + itr.pending.length ? "To analyse" : null }] : []),
     { id: "documents", label: "Documents", count: missing.length ? `${missing.length} missing` : null },
     ...(canSeeActivity ? [{ id: "activity", label: "Activity", count: activity?.length || null }] : []),
   ];
@@ -2755,7 +2779,21 @@ function StudentProfile({
 
         {/* ── Body ── */}
         <div className="sp-body">
-          {tab === "overview" && <LoanChanceCard chance={chance} />}
+          {tab === "overview" && <LoanChanceCard chance={chance} onOpenBank={hasFinances ? () => setTab("finances") : undefined} />}
+          {tab === "overview" && (
+            <>
+              <BankSnapshot statements={statements} canAnalyse={canUploadDocs} onAnalyse={analyseDocument} onOpen={() => setTab("finances")} />
+              <ItrSnapshot itr={itr} canAnalyse={canUploadDocs} onAnalyse={analyseDocument} onOpen={() => setTab("finances")} />
+            </>
+          )}
+          {tab === "finances" && (
+            <>
+              <h3 className="sp-section-head">Bank statements</h3>
+              <BankAnalysisTab statements={statements} canAnalyse={canUploadDocs} onAnalyse={analyseDocument} />
+              <h3 className="sp-section-head">Income tax returns</h3>
+              <ItrTab itr={itr} canAnalyse={canUploadDocs} onAnalyse={analyseDocument} />
+            </>
+          )}
           {tab === "overview" && (
             <div className="sp-overview">
               <div className="sp-col">
@@ -3129,6 +3167,7 @@ function StudentProfile({
           slot={uploadSlot}
           onClose={() => setUploadSlot(null)}
           onUploaded={(sectionKey, fieldId, record) => onStaffUpload?.(sectionKey, fieldId, record)}
+          onExtracted={(sectionKey, fieldId, payload) => onStaffExtracted?.(sectionKey, fieldId, payload.extraction)}
         />
       )}
       {emailing && (
@@ -6483,11 +6522,18 @@ export default function Admin() {
   // other. The file itself is already stored by the upload.
   const uploadSaves = useRef(Promise.resolve());
   const latestStudent = useRef(new Map());
-  const handleStaffUpload = (student, sectionKey, fieldId, record) => {
+  // What a reader found in a file staff added (a bank statement's analysis,
+  // an ID's details), kept on the student like the portal keeps it.
+  const handleStaffExtracted = (student, sectionKey, fieldId, extraction) => saveStaffChange(student, (base) => {
+    const key = `${sectionKey}.${fieldId}`;
+    return { ...base, extractions: { ...(base.extractions || {}), [key]: mergeExtractions(base.extractions?.[key], extraction) } };
+  });
+  const handleStaffUpload = (student, sectionKey, fieldId, record) => saveStaffChange(student, (base) => applyStaffUpload(base, sectionKey, fieldId, record));
+  const saveStaffChange = (student, mutate) => {
     const key = student.studentKey || student.name;
     uploadSaves.current = uploadSaves.current.then(async () => {
       const base = latestStudent.current.get(key) || student;
-      const next = applyStaffUpload(base, sectionKey, fieldId, record);
+      const next = mutate(base);
       latestStudent.current.set(key, next);
       setStudents((prev) => prev.map((s) => ((s.studentKey || s.name) === key ? { ...s, ...next } : s)));
       // base: only this upload's change lands on the stored record, so the
@@ -6800,7 +6846,7 @@ export default function Admin() {
       ? { title: "Companies", sub: "Partner companies, their teams and signup links" }
       : { title: "Company", sub: "Your company’s details, logo and signup link" },
     documents: { title: "Document Management", sub: "Every student document, sorted into folders by type" },
-    docReader: { title: "Document Reader", sub: "Extract structured data from a 10th or 12th certificate, passport, Aadhaar or PAN card in seconds" },
+    docReader: { title: "Document Reader", sub: "Read a 10th or 12th certificate, passport, Aadhaar, PAN card, bank statement or income tax return" },
     converter: { title: "File Converter", sub: "Convert, compress, crop and merge images, PDFs and documents right here. Nothing is uploaded." },
     audit:    { title: "Audit Log", sub: "Who did what, and when" },
     bankActivity: { title: "Bank Activity", sub: "Student, advisor, and banker actions, grouped by lender" },
@@ -6952,6 +6998,7 @@ export default function Admin() {
             canUploadDocs={["superadmin", "admin", "advisor"].includes(adminRole)}
             canManageDocs={adminRole === "superadmin"}
             onStaffUpload={(sectionKey, fieldId, record) => handleStaffUpload(profileStudent, sectionKey, fieldId, record)}
+            onStaffExtracted={(sectionKey, fieldId, extraction) => handleStaffExtracted(profileStudent, sectionKey, fieldId, extraction)}
             canEditConsultancy={adminRole === "advisor" || isAdminLevel(adminRole)}
             onConsultancySave={(value) => handleConsultancySave(profileStudent, value)}
             consultancySuggestions={consultancyList}

@@ -75,6 +75,10 @@ export function splitLabel(label = "") {
 export function statusFromExtraction(extraction) {
   if (!extraction) return null;
   if (["certificate", "ssc"].includes(extraction.docType) && extraction.checks?.supported === false) return "unsupported";
+  // A bank statement's review flags are about the money (bounces, risk) and
+  // are for staff; to the student an accepted statement is simply verified.
+  // Same for an income tax return: its flags are for the loan officer.
+  if (extraction.docType === "bank_statement" || extraction.docType === "itr") return "checked";
   const s = extraction.review?.status;
   if (s === "manual_required") return "manual";
   if (s === "review_recommended") return "review";

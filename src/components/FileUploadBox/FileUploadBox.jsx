@@ -154,6 +154,8 @@ function LockedTip({ field }) {
 const READ_MESSAGES = {
   reading:     { icon: LoaderCircle,  tone: "info",    text: "Reading your document…" },
   read:        { icon: Sparkles,      tone: "success", text: "Details read — your profile has been filled in" },
+  // Bank statements and ITRs fill in nothing: they're checked, and read for staff
+  checked:     { icon: Sparkles,      tone: "success", text: "Checked — this is the right document" },
   review:      { icon: TriangleAlert, tone: "warning", text: "Read — a few details are highlighted for you to check" },
   manual:      { icon: CircleAlert,   tone: "warning", text: "Some details couldn't be read — please check your profile" },
   unsupported: { icon: TriangleAlert, tone: "warning", text: "This board's format isn't supported yet — used basic text reading instead" },
@@ -201,7 +203,7 @@ function StatusBadge({ kind, text }) {
 }
 
 function badgeForRead(readStatus) {
-  if (readStatus === "read") return "verified";
+  if (readStatus === "read" || readStatus === "checked") return "verified";
   if (readStatus === "review" || readStatus === "manual") return "review";
   return "uploaded";
 }
@@ -217,7 +219,7 @@ function CardHeader({ field, titleId, badge, badgeText }) {
       <div className="doc-card__titles">
         <h4 className="doc-card__title" id={titleId}>{title}</h4>
         {field.reader ? (
-          <p className="doc-card__sub is-ai"><Sparkles size={12} aria-hidden="true" /> Fills in your details</p>
+          <p className="doc-card__sub is-ai"><Sparkles size={12} aria-hidden="true" /> {field.readerNote || "Fills in your details"}</p>
         ) : note ? (
           <p className="doc-card__sub">{note}</p>
         ) : null}

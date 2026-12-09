@@ -188,7 +188,9 @@ export function mergeReaderFields({ info, autoFilled, review, values, from, sour
 // (e.g. the back page of an Aadhaar uploaded later): new non-empty values
 // win, old values survive where the new read came back empty.
 export function mergeExtractions(previous, next) {
-  if (!previous) return next;
+  // A new bank statement or ITR read replaces the old one outright (an ITR
+  // slot's pages are read together, so the new read is complete).
+  if (!previous || next?.docType === "bank_statement" || next?.docType === "itr") return next;
   const flat = { ...previous.flat };
   for (const [k, v] of Object.entries(next.flat || {})) {
     if (v !== "" && v !== null && v !== undefined) flat[k] = v;

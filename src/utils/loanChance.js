@@ -7,6 +7,8 @@
 // here.
 
 import { priorBanksOf, reasonLabel } from "./previousLenders.js";
+import { bankStatementsOf, emiRoom } from "./bankStatements.js";
+import { itrReturnsOf } from "./itrReturns.js";
 
 export const RULES = {
   cibilGood: 750,          // co-applicant CIBIL at or above: good
@@ -37,7 +39,7 @@ function asPercent(score, type) {
 }
 
 // Income proof among a co-applicant's uploads.
-const INCOME_DOCS = /salary|itr|form_?16|bank_?statement|income|business|gst|profit/i;
+const INCOME_DOCS = /salary|itr|form_?16|bank_?statement|bank_stmt|income|business|gst|profit/i;
 
 function coApplicants(student) {
   const p = student.personalInfo || {};
@@ -79,7 +81,12 @@ export function assessLoanChance(student = {}) {
   }
 
   // 2. Repayment — an earning co-applicant with income proof.
+  const statements = bankStatementsOf(student);
   const cos = coApplicants(student);
+  // A statement that shows regular income is proof of it.
+  for (const st of statements.read) {
+    if (st.owner.index != null && cos[st.owner.index] && (st.flat.avg_monthly_income || 0) > 0) cos[st.owner.index].incomeProof = true;
+  }
   const earners = cos.filter((c) => c.earning);
   const proven = earners.filter((c) => c.incomeProof);
   const guarantorDocs = yes(p.guarantorDocsAvailable);
@@ -91,6 +98,41 @@ export function assessLoanChance(student = {}) {
     add("income", "Earning co-applicant", "fair", `${earners.length} earning, no income proof yet`, "Upload salary slips, ITR or bank statements.", 2);
   } else {
     add("income", "Earning co-applicant", "risk", "Co-applicants not earning", guarantorDocs ? "Only the guarantor's income backs the loan." : "Add an earning co-applicant or a guarantor with income documents.", 2);
+  }
+
+  // 2b. What the bank statement shows: income, EMIs already running, bounces
+  const topStatement = statements.read[0];
+  if (topStatement) {
+    const f = topStatement.flat;
+    const foirPct = typeof f.foir === "number" ? `FOIR ${Math.round(f.foir * 100)}%` : "";
+    const room = emiRoom(f);
+    add("banking", "Bank statement", topStatement.rating.status,
+      [f.avg_monthly_income ? `${inr(f.avg_monthly_income)}/month in` : "No income in", foirPct, f.bounces ? `${f.bounces} bounce${f.bounces === 1 ? "" : "s"}` : "no bounces"].filter(Boolean).join(" · "),
+      topStatement.rating.status === "good" ? `Clean account with room for a new EMI${room ? ` (about ${inr(room)}/month)` : ""}.`
+        : topStatement.rating.status === "risk" ? `${topStatement.rating.reasons.slice(0, 2).join("; ")} — lenders will question this.`
+          : `${topStatement.rating.reasons[0] || "A few items need explaining"}${room != null ? `; room for about ${inr(room)}/month in new EMIs` : ""}.`, 2);
+  } else if (statements.pending.length) {
+    add("banking", "Bank statement", "unknown", "Uploaded, not analysed yet", "It’s read when the profile opens — or press Analyse in Bank statement analysis.");
+  } else {
+    add("banking", "Bank statement", "unknown", "Not uploaded", "Lenders check 6 months of the co-applicant's bank statement.");
+  }
+
+  // 2c. Income tax returns: declared income over the years, filed on time
+  const itr = itrReturnsOf(student);
+  const topEarner = itr.people[0];
+  if (topEarner) {
+    const { latest, growth, returns } = topEarner;
+    const ay = latest.flat.assessment_year ? ` (AY ${latest.flat.assessment_year})` : "";
+    const trend = growth === null ? "" : ` · ${growth >= 0 ? "up" : "down"} ${Math.abs(Math.round(growth * 100))}% on the year before`;
+    add("itr", "Income tax returns", latest.rating.status,
+      `${latest.income ? `${lakh(latest.income)} a year` : "Income not read"}${ay} · ${returns.length} year${returns.length === 1 ? "" : "s"}`,
+      latest.rating.status === "good"
+        ? `Filed on time and verified${trend}.`
+        : `${latest.rating.reasons.slice(0, 2).join("; ")}${trend}.`);
+  } else if (itr.pending.length) {
+    add("itr", "Income tax returns", "unknown", "Uploaded, not read yet", "It’s read when the profile opens — or press Analyse in Income tax returns.");
+  } else if (earners.length) {
+    add("itr", "Income tax returns", "unknown", "Not uploaded", "Lenders want the earning co-applicant’s last 2 years of ITR (or Form 16).");
   }
 
   // 3. Amount vs. security
@@ -146,7 +188,7 @@ export function assessLoanChance(student = {}) {
   const pct = Math.max(0, Math.round((score / max) * 100));
   let level;
   if (unknown.reduce((n, f) => n + f.weight, 0) >= 4) level = "unknown";
-  else if (risks.some((f) => f.key === "credit" || f.key === "income") || pct < 40) level = "weak";
+  else if (risks.some((f) => ["credit", "income", "banking"].includes(f.key)) || pct < 40) level = "weak";
   else if (pct >= 70 && !risks.length) level = "strong";
   else level = "fair";
 
@@ -168,6 +210,16 @@ export function assessLoanChance(student = {}) {
       unknown: "Add an earning co-applicant — every lender needs one.",
       fair: "Upload the co-applicant's salary slips, ITR or bank statements.",
       risk: "Add an earning co-applicant or a guarantor with income documents.",
+    },
+    banking: {
+      unknown: "Get the co-applicant's last 6 months bank statement and analyse it.",
+      fair: "Ask about the flagged items in the bank statement before sending it to lenders.",
+      risk: "Clear the bounces or high EMIs, or add a co-applicant with a cleaner account.",
+    },
+    itr: {
+      unknown: "Get the co-applicant's last 2 years of ITR (or Form 16).",
+      fair: "Ask about the points flagged on the ITR (late filing, tax due, verification).",
+      risk: "Sort out the ITR problem (unverified or flagged return) before applying.",
     },
     security: {
       unknown: "Ask for the loan amount needed.",
@@ -192,5 +244,5 @@ export function assessLoanChance(student = {}) {
     .sort((a, b) => order[a.status] - order[b.status] || b.weight - a.weight)
     .slice(0, 3).map((f) => ACTION[f.key][f.status]);
 
-  return { level, ...VERDICT[level], pct, factors, next, good: factors.filter((f) => f.status === "good").length, amountText: amount != null ? inr(amount) : "" };
+  return { level, ...VERDICT[level], pct, factors, next, statements, itr, good: factors.filter((f) => f.status === "good").length, amountText: amount != null ? inr(amount) : "" };
 }
