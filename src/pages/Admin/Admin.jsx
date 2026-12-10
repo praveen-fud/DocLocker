@@ -119,6 +119,10 @@ import { buildDocumentChecks } from "../../utils/documentChecks";
 import { mergeExtractions } from "../../utils/readerAutoFill";
 import { getApplicationId } from "../../utils/applicationId";
 import { showError } from "../../utils/errorDialog";
+import ProfileMessages from "./ProfileMessages";
+import { fetchThreads } from "../../utils/messagesApi";
+import NotificationBell from "../../components/Notifications/NotificationBell";
+import { staffNotifications } from "../../utils/notificationsApi";
 
 /* ─── Helpers ─────────────────────────────────────────────────── */
 
@@ -2498,9 +2502,10 @@ function StudentProfile({
   student, position, onPrev, onNext, onClose, adminRole, bankers = [], isDuplicate,
   onLoanStatus, onUploadLetter, onEmailQueued, onEligibility, onShare, onOpenDrive, onRecover, onDelete, canManage,
   canEditAdvisor, onAdvisorSave, advisorOptions, canEditConsultancy, onConsultancySave, consultancySuggestions,
-  canUploadDocs, onStaffUpload, onStaffExtracted, canManageDocs,
+  canUploadDocs, onStaffUpload, onStaffExtracted, canManageDocs, jump,
 }) {
-  const [tab, setTab] = useState("overview");
+  // jump: where a notification asked to land ({ tab, channel, lender })
+  const [tab, setTab] = useState(jump?.tab || "overview");
   // Super admin: replace or delete one file in a slot
   const [docBusy, setDocBusy] = useState(null); // file id being worked on
   const [docMsg, setDocMsg] = useState(null);
@@ -2691,8 +2696,33 @@ function StudentProfile({
     if (!window.confirm(`Reset ${name}’s PIN? They’ll be signed out and choose a new PIN the next time they open their application.`)) return;
     const d = await callAPI("POST", "/api/applicant/reset-pin", { studentKey: pinKey }).catch(() => ({ success: false }));
     setPin(d.success
-      ? { hasPin: false, note: "PIN reset — the student creates a new one on their next visit." }
+      ? { hasPin: false, note: "PIN reset. The student sets a new one with a code sent to their email, or a setup code from you." }
       : { ...(pin || {}), note: d.error || "The PIN couldn’t be reset. Try again." });
+  };
+  // Unread messages for the Messages tab badge
+  const [msgUnread, setMsgUnread] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetchThreads(pinKey)
+      .then((list) => { if (!cancelled) setMsgUnread(list.reduce((n, t) => n + t.unread, 0)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [pinKey]);
+  // A one-time setup code for a student who can't receive the emailed code
+  const [setupCode, setSetupCode] = useState(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+  const makeSetupCode = async () => {
+    try {
+      const d = await callAPI("POST", "/api/applicant/setup-code", { studentKey: pinKey });
+      if (!d.success) throw new Error(d.error || "The setup code couldn’t be created.");
+      setCodeCopied(false);
+      setSetupCode({ code: d.code, expiresAt: d.expiresAt });
+    } catch (e) {
+      showError(e, { title: "Couldn’t create a setup code" });
+    }
+  };
+  const copySetupCode = async () => {
+    try { await navigator.clipboard.writeText(setupCode.code); setCodeCopied(true); } catch { setCodeCopied(false); }
   };
 
   // Older letters weren't recorded on the student: look in the file once
@@ -2748,6 +2778,7 @@ function StudentProfile({
     { id: "profile", label: "Profile" },
     ...(hasFinances ? [{ id: "finances", label: "Finances", count: statements.pending.length + itr.pending.length ? "To analyse" : null }] : []),
     { id: "documents", label: "Documents", count: missing.length ? `${missing.length} missing` : null },
+    { id: "messages", label: "Messages", count: msgUnread ? `${msgUnread} new` : null },
     ...(canSeeActivity ? [{ id: "activity", label: "Activity", count: activity?.length || null }] : []),
   ];
 
@@ -2803,6 +2834,7 @@ function StudentProfile({
                   { label: "Eligibility report", icon: BarChart3, onSelect: onEligibility },
                   { label: zipBusy ? "Preparing download…" : "Download all files", icon: Download, onSelect: downloadZip },
                   ...(pin?.hasPin ? [{ label: "Reset applicant PIN", icon: KeyRound, onSelect: resetPin }] : []),
+                  { label: "Create PIN setup code", icon: KeyRound, onSelect: makeSetupCode },
                   ...(student.storage !== "railway" ? [{ label: "Open in Drive", icon: ExternalLink, onSelect: onOpenDrive }] : []),
                   ...(canManage ? [
                     { label: "Recover data from PDF", icon: ScanText, onSelect: onRecover },
@@ -3137,6 +3169,10 @@ function StudentProfile({
             </div>
           )}
 
+          {tab === "messages" && (
+            <ProfileMessages studentKey={pinKey} studentName={name} onUnreadChange={setMsgUnread} initialThread={jump?.channel ? { channel: jump.channel, lender: jump.lender || "" } : null} />
+          )}
+
           {tab === "activity" && canSeeActivity && (
             <section className="sp-card">
               {activity === null ? (
@@ -3168,6 +3204,31 @@ function StudentProfile({
           hidden
           onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; replaceDoc(file); }}
         />
+      )}
+      {setupCode && (
+        <div className="modal-backdrop su-backdrop" onClick={() => setSetupCode(null)}>
+          <div className="loan-status-modal su-modal sp-code-modal animate-fade-in" role="dialog" aria-modal="true" aria-labelledby="sp-code-title" onClick={(e) => e.stopPropagation()}>
+            <div className="lsm-header">
+              <div className="lsm-icon"><KeyRound size={20} /></div>
+              <div className="lsm-title-block">
+                <h3 className="lsm-title" id="sp-code-title">PIN setup code for {name}</h3>
+                <p className="lsm-sub">Works once · expires {new Date(setupCode.expiresAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p>
+              </div>
+            </div>
+            <div className="su-body">
+              <p className="sp-code-value" aria-label={`Setup code ${setupCode.code.split("").join(" ")}`}>{setupCode.code}</p>
+              <p className="sp-del-text">
+                Send this code to the student yourself, by WhatsApp or a phone call. On the sign-in page they enter
+                their email or mobile, then the setup code (if asked for a PIN, they choose “Forgot your PIN?” first),
+                and pick a new PIN. It’s shown only now; creating another code replaces this one.
+              </p>
+              <div className="lsm-actions">
+                <button type="button" className="btn btn-secondary" onClick={copySetupCode}>{codeCopied ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy code</>}</button>
+                <button type="button" className="btn btn-primary" onClick={() => setSetupCode(null)} autoFocus>Done</button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
       {deleting && (
         <div className="modal-backdrop su-backdrop" onClick={() => !docBusy && setDeleting(null)}>
@@ -5067,6 +5128,7 @@ function AdminSidebar({
   setLoanStatusFilter,
   pendingBankerRequests = 0,
   pendingConsultancyRequests = 0,
+  bell = null,
 }) {
   const [expanded, setExpanded] = useState(null);
   const drawerRef = useRef(null);
@@ -5140,6 +5202,7 @@ function AdminSidebar({
         <div className="adm-sidebar-top">
           <div className="adm-sidebar-brand">
             <BrandLogo size="sm" />
+            {bell && <span className="adm-sidebar-bell">{bell}</span>}
             <button type="button" className="adm-sidebar-close" onClick={onCloseMobile} aria-label="Close menu">
               <X size={18} />
             </button>
@@ -5235,7 +5298,7 @@ function AdminSidebar({
 
 /* ─── Compact top bar below the desktop breakpoint: menu + logo ─── */
 
-function AdminMobileBar({ onOpenMenu, menuOpen }) {
+function AdminMobileBar({ onOpenMenu, menuOpen, bell = null }) {
   return (
     <header className="adm-mobilebar">
       <button
@@ -5249,6 +5312,7 @@ function AdminMobileBar({ onOpenMenu, menuOpen }) {
         <Menu size={20} />
       </button>
       <BrandLogo size="sm" />
+      {bell && <span className="adm-mobilebar-bell">{bell}</span>}
     </header>
   );
 }
@@ -6069,6 +6133,10 @@ const BANK_ACTIVITY_ACTION_LABELS = {
   "student.register": "Started an application",
   "applicant.submit": "Submitted the application",
   "applicant.pin_set": "Set their sign-in PIN",
+  "message.post": "Sent a message",
+  "applicant.setup_code": "Created a PIN setup code",
+  "applicant.pin_code_sent": "Was emailed a PIN code",
+  "applicant.pin_code_failed": "Entered a wrong PIN code",
   "applicant.pin_reset": "Reset the student's PIN",
   "applicant.sign_in_failed": "Wrong PIN entered",
   "lender.profile_create": "Added lender KYC details",
@@ -6352,6 +6420,16 @@ export default function Admin() {
   // BankerAccessSection so the dashboard notification can jump straight to
   // "requests" instead of the default access-management view.
   const [bankPanel, setBankPanel] = useState("access");
+  // A notification's target inside a profile; n makes a repeat click reopen it
+  const [profileJump, setProfileJump] = useState(null);
+  // Below this width the sidebar is a drawer and the bell sits in the top bar
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 1199px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1199px)");
+    const on = () => setCompact(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [loading, setLoading] = useState(false);
   // Tracks the expanded row by a stable per-student key (driveUrl, falling
   // back to email/phone/name), NOT by array index or by name alone. Both of
@@ -6983,6 +7061,34 @@ export default function Admin() {
     </div>
   );
 
+  // A notification was chosen: go where it happened.
+  const openNotification = async (link) => {
+    setMobileNavOpen(false);
+    if (link.to === "requests") { setSection("banks"); setBankPanel("requests"); return; }
+    if (link.to === "lenders") { setSection("banks"); setBankPanel("access"); return; }
+    if (link.to !== "student" || !link.studentKey) return;
+    const keyOf = (s) => s.studentKey || studentAuditTarget(s);
+    const mine = (list) => list.filter((s) => !(adminRole === "advisor" && s.advisor !== adminAdvisorName));
+    let found = myStudents.find((s) => keyOf(s) === link.studentKey);
+    if (!found) {
+      // A student who signed up after this list was loaded
+      try {
+        const fresh = (await getAllStudentsFromDrive()) || [];
+        setStudents(fresh);
+        found = mine(fresh).find((s) => keyOf(s) === link.studentKey);
+      } catch { /* reported below */ }
+    }
+    if (!found) {
+      showError("This student isn’t in your list any more. They may have been deleted, or moved to another advisor.", { title: "Student not available" });
+      return;
+    }
+    if (section === "dashboard" || section === "students") { /* stay */ } else setSection("students");
+    setProfileJump((j) => ({ tab: link.tab || "overview", channel: link.channel || null, lender: link.lender || "", n: (j?.n || 0) + 1 }));
+    setProfileList([studentKey(found)]);
+    setExpandedKey(studentKey(found));
+  };
+  const bell = <NotificationBell api={staffNotifications} onOpen={openNotification} />;
+
   // The open student's profile: a page in place of the main content.
   const profileSteps = profileList
     ? profileList.map((k) => myStudents.find((x) => studentKey(x) === k)).filter(Boolean)
@@ -7007,15 +7113,17 @@ export default function Admin() {
         setLoanStatusFilter={setLoanStatusFilter}
         pendingBankerRequests={pendingBankerRequests}
         pendingConsultancyRequests={pendingConsultancyRequests}
+        bell={compact ? null : bell}
       />
 
     <div className="admin-page admin-page--shell">
-      <AdminMobileBar onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} />
+      <AdminMobileBar onOpenMenu={() => setMobileNavOpen(true)} menuOpen={mobileNavOpen} bell={compact ? bell : null} />
 
       <main className={`admin-container${profileStudent ? " admin-container--profile" : ""}`}>
         {profileStudent && (
           <StudentProfile
-            key={studentKey(profileStudent)}
+            key={`${studentKey(profileStudent)}|${profileJump?.n || 0}`}
+            jump={profileJump}
             student={profileStudent}
             position={{ index: profileIndex, total: profileSteps.length }}
             onPrev={profileIndex > 0 ? goProfile(profileIndex - 1) : null}

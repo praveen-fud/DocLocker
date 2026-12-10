@@ -1,0 +1,42 @@
+.md-backdrop {
+  position: fixed; inset: 0; z-index: 900;
+  display: flex; justify-content: flex-end;
+  background: rgba(15, 23, 42, 0.35);
+  animation: md-fade 0.16s ease-out;
+}
+.md-panel {
+  position: relative; display: flex; flex-direction: column;
+  width: min(520px, 100%); height: 100%; padding: 14px;
+  background: var(--bg-raised, #f8fafc);
+  box-shadow: -18px 0 50px -20px rgba(15, 23, 42, 0.4);
+  animation: md-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.md-panel .mt { flex: 1; min-height: 0; }
+.md-panel .mt-list { max-height: none; }
+.md-panel .mt-head { padding-right: 52px; }
+.md-close {
+  position: absolute; top: 22px; right: 24px; z-index: 1;
+  display: grid; place-items: center; width: 34px; height: 34px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text-muted, #64748b); cursor: pointer;
+}
+.md-close:hover { background: var(--bg-raised, #f1f5f9); color: var(--text-primary, #0f172a); }
+.md-close:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring, rgba(37, 99, 235, 0.3)); }
+@keyframes md-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes md-in { from { transform: translateX(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .md-backdrop, .md-panel { animation: none; } }
+@media (max-width: 560px) { .md-panel { padding: 8px; } .md-close { top: 14px; right: 14px; } }
+
+/* Header button that opens it (student portal top bar) */
+.ps-msgbtn {
+  position: relative; display: inline-flex; align-items: center; gap: 7px;
+  height: 38px; padding: 0 12px; border: 1px solid var(--border-subtle, #e2e8f0); border-radius: 11px;
+  background: var(--bg-surface, #fff); font: inherit; font-size: 13.5px; font-weight: 600;
+  color: var(--text-primary, #0f172a); cursor: pointer;
+}
+.ps-msgbtn:hover { background: var(--bg-raised, #f8fafc); }
+.ps-msgbtn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring, rgba(37, 99, 235, 0.3)); }
+.ps-msgbtn__badge {
+  min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+  display: grid; place-items: center; background: var(--primary, #2563eb); color: #fff; font-size: 11px; font-weight: 800;
+}
+@media (max-width: 560px) { .ps-msgbtn__label { display: none; } }

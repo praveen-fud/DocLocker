@@ -1396,3 +1396,11 @@
 .bk-letter--ok { color: var(--success-text, #15803d); }
 .lsm-hint { margin: 0 0 10px; font-size: 12.5px; line-height: 1.5; color: var(--text-secondary); }
 
+
+/* Lender's conversation with the advisor team, inside the student drawer */
+.bk-messages { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+.bk-messages .mt-list { min-height: 200px; max-height: 360px; }
+
+/* Notification bell in the phone top bar, next to the avatar */
+.bk-topbar-bell { display: inline-flex; margin-left: auto; }
+.bk-topbar-bell + .bk-avatar { margin-left: 0; }

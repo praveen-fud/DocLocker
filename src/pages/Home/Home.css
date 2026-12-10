@@ -582,6 +582,24 @@
   color: var(--text-primary);
 }
 .lp-signin-note svg { flex: none; margin-top: 1px; color: var(--brand-primary); }
+/* "Forgot your PIN?", "Send a new code": quiet text buttons */
+.lp-linkbtn {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  cursor: pointer;
+}
+.lp-linkbtn:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.lp-linkbtn:disabled { color: var(--text-muted); cursor: default; }
+.lp-linkbtn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.lp-code-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: -6px; }
 
 .lp-input {
   width: 100%;

@@ -642,3 +642,20 @@ button.sp-dir-crumb:hover { background: var(--bg-hover); color: var(--primary); 
 .sp-del-icon { background: #fee2e2 !important; color: #dc2626 !important; }
 .sp-del-text { margin: 0 0 16px; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
 .sp-del-confirm { display: inline-flex; align-items: center; gap: 6px; }
+
+/* PIN setup code dialog: the code is the one thing to read out */
+.sp-code-modal { max-width: 460px; }
+.sp-code-value {
+  margin: 4px 0 14px;
+  padding: 16px 12px;
+  border: 1px dashed var(--border-accent);
+  border-radius: 14px;
+  background: var(--primary-tint);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-align: center;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}

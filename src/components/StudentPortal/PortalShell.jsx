@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
+  MessagesSquare,
   CircleHelp,
   LogOut,
   ChevronDown,
@@ -127,6 +128,9 @@ export default function PortalShell({
   view,
   onViewChange,
   reviewCount,
+  messageCount = 0,
+  onOpenMessages,
+  notifications = null,
   student,
   saveStatus,
   savedAt,
@@ -135,10 +139,13 @@ export default function PortalShell({
   children,
 }) {
   const brand = useBrand();
-  const badgeFor = (id) => (id === "application" && reviewCount > 0 ? reviewCount : null);
+  const badgeFor = (id) => (id === "application" && reviewCount > 0 ? reviewCount
+    : id === "messages" && messageCount > 0 ? messageCount : null);
   // Phones: Help moves into the account menu.
   const bottomTabs = tabs.filter((t) => t.id !== "help");
-  const badgeLabel = `${reviewCount} detail${reviewCount === 1 ? "" : "s"} to check`;
+  const badgeLabelFor = (id) => (id === "messages"
+    ? `${messageCount} unread message${messageCount === 1 ? "" : "s"}`
+    : `${reviewCount} detail${reviewCount === 1 ? "" : "s"} to check`);
 
   return (
     <div className="ps-app theme-orbit orbit-backdrop">
@@ -165,7 +172,7 @@ export default function PortalShell({
                 >
                   {t.label}
                   {badge && <span className="ps-tab__badge" aria-hidden="true">{badge}</span>}
-                  {badge && <span className="sr-only">, {badgeLabel}</span>}
+                  {badge && <span className="sr-only">, {badgeLabelFor(t.id)}</span>}
                 </button>
               );
             })}
@@ -174,6 +181,15 @@ export default function PortalShell({
 
           <div className="ps-top__right">
             <SaveIndicator status={saveStatus} savedAt={savedAt} onRetry={onRetrySave} />
+            {/* While the form is open there are no tabs: messages open from here */}
+            {onOpenMessages && !tabs.length && (
+              <button type="button" className="ps-msgbtn" onClick={onOpenMessages}>
+                <MessagesSquare size={17} aria-hidden="true" />
+                <span className="ps-msgbtn__label">Messages</span>
+                {messageCount > 0 && <span className="ps-msgbtn__badge" aria-label={`${messageCount} unread`}>{messageCount}</span>}
+              </button>
+            )}
+            {notifications}
             <UserMenu student={student} onHelp={() => onViewChange("help")} onSignOut={onSignOut} />
           </div>
         </div>
@@ -202,7 +218,7 @@ export default function PortalShell({
                 {badge && <span className="ps-bottom__badge" aria-hidden="true">{badge}</span>}
               </span>
               <span className="ps-bottom__label">{t.short}</span>
-              {badge && <span className="sr-only">, {badgeLabel}</span>}
+              {badge && <span className="sr-only">, {badgeLabelFor(t.id)}</span>}
             </button>
           );
         })}

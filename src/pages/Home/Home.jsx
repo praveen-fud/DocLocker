@@ -43,6 +43,7 @@ import {
   lookupApplicant,
   signInApplicant,
   createApplicantPin,
+  requestPinCode,
   pinProblem,
   fetchSignupAdvisors,
 } from "../../utils/applicantApi";
@@ -278,9 +279,14 @@ export default function Home() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [lookup, setLookup] = useState("");
   // Sign-in: "identify" (email / mobile) → "pin", or "create" when the
-  // application has no PIN yet (older applications, or reset by staff).
+  // application has no PIN yet (older applications, reset by staff) or the
+  // student forgot it. "create" needs a one-time code: emailed to them, or
+  // a setup code from their advisor.
   const [signInStep, setSignInStep] = useState("identify");
-  const [signInPin, setSignInPin] = useState({ pin: "", confirm: "" });
+  const [signInPin, setSignInPin] = useState({ pin: "", confirm: "", code: "" });
+  // { sent, to } after an emailed code, { sent: false } when only a setup code works
+  const [codeInfo, setCodeInfo] = useState(null);
+  const [resendIn, setResendIn] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const { setStudent } = useStudent();
@@ -347,8 +353,17 @@ export default function Home() {
 
   const resetSignIn = () => {
     setSignInStep("identify");
-    setSignInPin({ pin: "", confirm: "" });
+    setSignInPin({ pin: "", confirm: "", code: "" });
+    setCodeInfo(null);
+    setResendIn(0);
   };
+
+  // Count down until another code can be emailed
+  useEffect(() => {
+    if (resendIn <= 0) return undefined;
+    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
 
   const openDialog = (next) => {
     returnFocusRef.current = document.activeElement;
@@ -554,6 +569,10 @@ export default function Home() {
     if (signInStep !== "identify") {
       const pinError = pinProblem(signInPin.pin);
       if (signInStep === "pin" && !/^\d{6}$/.test(signInPin.pin)) { setError("Enter your 6-digit PIN."); return; }
+      if (signInStep === "create" && !signInPin.code.trim()) {
+        setError(codeInfo?.sent ? "Enter the 6-digit code we emailed you." : "Enter the setup code from your advisor.");
+        return;
+      }
       if (signInStep === "create" && pinError) { setError(`${pinError}.`); return; }
       if (signInStep === "create" && signInPin.pin !== signInPin.confirm) { setError("The two PINs don’t match."); return; }
     }
@@ -566,23 +585,65 @@ export default function Home() {
         if (!found.found) {
           setError("We couldn’t find an application with this email or mobile number. Check it, or start a new application.");
         } else {
-          setSignInStep(found.hasPin ? "pin" : "create");
-          requestAnimationFrame(() => document.getElementById("lp-signin-pin")?.focus());
+          if (found.hasPin) {
+            setSignInStep("pin");
+            requestAnimationFrame(() => document.getElementById("lp-signin-pin")?.focus());
+          } else {
+            await startPinSetup(id);
+          }
         }
       } else if (signInStep === "pin") {
         finishSignIn(await signInApplicant(id, signInPin.pin));
       } else {
-        finishSignIn(await createApplicantPin(id, signInPin.pin));
+        finishSignIn(await createApplicantPin(id, signInPin.pin, signInPin.code));
       }
     } catch (err) {
       // A wrong PIN or unknown email is an answer, not a failure.
       if (!err.status || err.status >= 500) console.error("Sign-in error:", err);
-      if (err.needsPin) setSignInStep("create");
-      else if (err.hasPin) setSignInStep("pin");
-      setSignInPin({ pin: "", confirm: "" });
+      if (err.needsPin) { await startPinSetup(id).catch(() => {}); }
+      // A wrong code keeps the new PIN typed in; a wrong PIN clears it.
+      if (err.codeAttemptsLeft !== undefined || err.codeExpired) setSignInPin((p) => ({ ...p, code: "" }));
+      else setSignInPin({ pin: "", confirm: "", code: "" });
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Asks for a code by email and moves to "create" (first PIN, or forgot PIN).
+  const startPinSetup = async (id) => {
+    try {
+      const r = await requestPinCode(id);
+      setCodeInfo(r.sent ? { sent: true, to: r.to } : { sent: false });
+      if (r.sent) setResendIn(60);
+    } catch (err) {
+      if (err.status === 429) { setCodeInfo({ sent: true, to: "" }); setResendIn(err.retryAfter || 60); }
+      else if (err.needsSetupCode) { setCodeInfo({ sent: false }); setError(err.message); }
+      else throw err;
+    }
+    setSignInPin({ pin: "", confirm: "", code: "" });
+    setSignInStep("create");
+    requestAnimationFrame(() => document.getElementById("lp-signin-code")?.focus());
+  };
+
+  const forgotPin = async () => {
+    const { id, problem } = lookupIdentifier();
+    if (problem) { setError(problem); return; }
+    setLoading(true);
+    setError("");
+    try { await startPinSetup(id); } catch (err) { setError(err.message); } finally { setLoading(false); }
+  };
+
+  const resendCode = async () => {
+    const { id } = lookupIdentifier();
+    setError("");
+    try {
+      const r = await requestPinCode(id);
+      setCodeInfo(r.sent ? { sent: true, to: r.to } : { sent: false });
+      setResendIn(60);
+    } catch (err) {
+      if (err.status === 429) setResendIn(err.retryAfter || 60);
+      setError(err.message);
     }
   };
 
@@ -1057,18 +1118,54 @@ export default function Home() {
                       label="Your PIN"
                       value={signInPin.pin}
                       onChange={(v) => setSignInPin((p) => ({ ...p, pin: v }))}
-                      hint="Forgot it? Ask your advisor to reset it, then come back and create a new one."
                     />
+                  )}
+                  {signInStep === "pin" && (
+                    <button type="button" className="lp-linkbtn" onClick={forgotPin} disabled={loading}>
+                      Forgot your PIN?
+                    </button>
                   )}
                   {signInStep === "create" && (
                     <>
                       <p className="lp-signin-note">
                         <ShieldCheck size={16} aria-hidden="true" />
-                        <span>Create a PIN to keep your documents private. You’ll use it every time you sign in.</span>
+                        <span>
+                          {codeInfo?.sent
+                            ? <>We emailed a 6-digit code{codeInfo.to ? <> to <strong>{codeInfo.to}</strong></> : null}. Enter it below and choose your PIN.</>
+                            : <>Ask your advisor for a <strong>setup code</strong> — they can create one from your application. Enter it below and choose your PIN.</>}
+                        </span>
                       </p>
+                      <Field
+                        id="lp-signin-code"
+                        label={codeInfo?.sent ? "Code from your email" : "Setup code from your advisor"}
+                        required
+                        icon={codeInfo?.sent ? Mail : KeyRound}
+                        hint={codeInfo?.sent ? "Didn’t get it? Check spam, or use a setup code from your advisor instead." : "It looks like ABCD-1234 and works once, for 48 hours."}
+                      >
+                        <input
+                          id="lp-signin-code"
+                          className="lp-input"
+                          inputMode={codeInfo?.sent ? "numeric" : "text"}
+                          autoComplete="one-time-code"
+                          placeholder={codeInfo?.sent ? "123456" : "ABCD-1234"}
+                          maxLength={12}
+                          value={signInPin.code}
+                          onChange={(e) => setSignInPin((p) => ({ ...p, code: e.target.value }))}
+                        />
+                      </Field>
+                      {codeInfo?.sent && (
+                        <div className="lp-code-actions">
+                          <button type="button" className="lp-linkbtn" onClick={resendCode} disabled={resendIn > 0}>
+                            {resendIn > 0 ? `Send a new code in ${resendIn}s` : "Send a new code"}
+                          </button>
+                          <button type="button" className="lp-linkbtn" onClick={() => { setCodeInfo({ sent: false }); setSignInPin((p) => ({ ...p, code: "" })); }}>
+                            I have a setup code
+                          </button>
+                        </div>
+                      )}
                       <PinField
                         id="lp-signin-pin"
-                        label="Create a 6-digit PIN"
+                        label="Choose a 6-digit PIN"
                         autoComplete="new-password"
                         value={signInPin.pin}
                         onChange={(v) => setSignInPin((p) => ({ ...p, pin: v }))}
@@ -1098,7 +1195,7 @@ export default function Home() {
                       </>
                     ) : (
                       <>
-                        <span>{signInStep === "identify" ? "Continue" : signInStep === "pin" ? "Sign in" : "Create PIN & sign in"}</span>
+                        <span>{signInStep === "identify" ? "Continue" : signInStep === "pin" ? "Sign in" : "Set PIN & sign in"}</span>
                         <ArrowRight size={18} aria-hidden="true" />
                       </>
                     )}

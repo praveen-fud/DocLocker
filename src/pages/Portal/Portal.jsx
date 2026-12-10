@@ -1,6 +1,6 @@
 // Portal.jsx — the applicant's side: a guided application (documents, then
 // details, then submit) and, once submitted, their dashboard.
-import { useState, useEffect, useRef, useId, createContext, useContext } from "react";
+import { useState, useEffect, useCallback, useRef, useId, createContext, useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronDown,
@@ -24,7 +24,7 @@ import {
 import { useStudent } from "../../context/StudentContext";
 import { saveStudentMeta } from "../../utils/driveApi";
 import { generateAndUploadSummaryPDF } from "../../utils/summaryGenerator";
-import { getApplicantToken, fetchMyApplication, submitMyApplication } from "../../utils/applicantApi";
+import { getApplicantToken, fetchMyApplication, submitMyApplication, fetchMyUnread } from "../../utils/applicantApi";
 import { DOCUMENT_SCHEMA, CO_APPLICANT_SCHEMA, getTotalRequiredFields, countUploadedFields } from "../../context/schemas";
 import { extractPersonalAutoFill, extractCoApplicantAutoFill, getDocSourceLabel } from "../../utils/autoFillMap";
 import {
@@ -39,9 +39,12 @@ import { getApplicationId } from "../../utils/applicationId";
 import FileUploadBox from "../../components/FileUploadBox/FileUploadBox";
 import { docAnchorId, splitLabel } from "../../components/FileUploadBox/docMeta";
 import PortalShell from "../../components/StudentPortal/PortalShell";
+import NotificationBell from "../../components/Notifications/NotificationBell";
+import { studentNotifications } from "../../utils/notificationsApi";
 import { DASHBOARD_TABS } from "../../components/StudentPortal/portalTabs";
 import ApplicationWizard from "../../components/StudentPortal/ApplicationWizard";
 import ApplicantDashboard from "../../components/StudentPortal/ApplicantDashboard";
+import MessagesDrawer from "../../components/StudentPortal/MessagesDrawer";
 import ConfirmDialog from "../../components/StudentPortal/ConfirmDialog";
 import PriorLenders from "../../components/StudentPortal/PriorLenders";
 import HelpCenter from "../../components/StudentPortal/HelpCenter";
@@ -210,6 +213,21 @@ export default function Portal() {
     const t = setTimeout(() => setNotice(null), 7000);
     return () => clearTimeout(t);
   }, [notice]);
+
+  const hasStudent = Boolean(student);
+  const [messagesOpen, setMessagesOpen] = useState(false);
+  const closeMessages = useCallback(() => setMessagesOpen(false), []);
+  // Unread messages for the Messages tab badge; checked every minute
+  const [messageCount, setMessageCount] = useState(0);
+  const clearMessageCount = useCallback(() => setMessageCount(0), []);
+  useEffect(() => {
+    if (!hasStudent || !getApplicantToken()) return undefined;
+    let cancelled = false;
+    const check = () => fetchMyUnread().then((n) => { if (!cancelled) setMessageCount(n); }).catch(() => {});
+    const first = setTimeout(check, 0);
+    const t = setInterval(() => { if (document.visibilityState === "visible") check(); }, 60000);
+    return () => { cancelled = true; clearTimeout(first); clearInterval(t); };
+  }, [hasStudent]);
 
   if (!student) return null;
 
@@ -646,6 +664,14 @@ export default function Portal() {
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
+  // A notification was chosen: show the part of the application it's about.
+  // While the form is open there are no tabs, so only messages can open.
+  const openNotification = (link) => {
+    if (link.to !== "portal") return;
+    if (link.view === "messages" && inWizard) { setMessagesOpen(true); return; }
+    if (!inWizard && DASHBOARD_TABS.some((t) => t.id === link.view)) changeView(link.view);
+  };
+
   const nextLabel = currentStep === "review"
     ? (submitted ? "Save changes" : "Submit application")
     : currentStep === "details" && profilePage < PROFILE_PAGES.length
@@ -660,6 +686,9 @@ export default function Portal() {
       view={view}
       onViewChange={changeView}
       reviewCount={reviewCount}
+      messageCount={messageCount}
+      onOpenMessages={() => setMessagesOpen(true)}
+      notifications={<NotificationBell api={studentNotifications} onOpen={openNotification} />}
       student={student}
       saveStatus={saveStatus}
       savedAt={savedAt}
@@ -676,8 +705,10 @@ export default function Portal() {
           missing={missingAll}
           lenders={lenders}
           onEdit={(id) => openEditor(id)}
+          onMessagesRead={clearMessageCount}
         />
       )}
+      {messagesOpen && <MessagesDrawer advisor={student.advisor} onClose={closeMessages} onRead={clearMessageCount} />}
       {!inWizard && view === "help" && (
         <HelpCenter student={student} maxSize={MAX_FILE_SIZE} onOpenDocuments={() => changeView("documents")} />
       )}

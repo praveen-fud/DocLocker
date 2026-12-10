@@ -750,3 +750,7 @@
 .ad-activity .ad-event:first-child .ad-event__day { margin-top: 0; }
 /* Activity: keep the time beside the event on wide screens */
 .ad-activity { width: 100%; max-width: 760px; }
+
+/* Messages with the advisor team */
+.ad-messages .mt { min-height: 460px; }
+.ad-messages .mt-list { max-height: min(60vh, 560px); }

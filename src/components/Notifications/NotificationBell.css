@@ -1,0 +1,153 @@
+/* Notification bell + panel. The panel is rendered into <body>, so it
+   carries its own colours (with the app's variables where they exist). */
+.nb-bell {
+  position: relative;
+  display: inline-grid; place-items: center;
+  flex: none;
+  width: 40px; height: 40px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+.nb-bell.tone-light { color: var(--text-secondary, #334155); background: rgba(255, 255, 255, 0.7); border-color: rgba(15, 23, 42, 0.08); }
+.nb-bell.tone-light:hover, .nb-bell.tone-light.is-open { background: #fff; border-color: rgba(37, 99, 235, 0.28); color: #1d4ed8; }
+.nb-bell.tone-dark { color: #fff; background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.18); }
+.nb-bell.tone-dark:hover, .nb-bell.tone-dark.is-open { background: rgba(255, 255, 255, 0.22); }
+.nb-bell:active { transform: scale(0.96); }
+.nb-bell:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.nb-bell.has-unread svg { transform-origin: 50% 10%; animation: nb-ring 0.9s ease 1; }
+@keyframes nb-ring { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(14deg); } 40% { transform: rotate(-11deg); } 60% { transform: rotate(7deg); } 80% { transform: rotate(-3deg); } }
+
+.nb-badge {
+  position: absolute; top: -5px; right: -6px;
+  min-width: 19px; height: 19px; padding: 0 5px;
+  display: grid; place-items: center;
+  border: 2px solid #fff; border-radius: 999px;
+  background: #dc2626; color: #fff;
+  font-size: 10.5px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums;
+}
+
+/* ── Panel ─────────────────────────────────────────────────────────────── */
+.nb-scrim { display: none; }
+.nb-panel {
+  position: fixed; z-index: 1200;
+  display: flex; flex-direction: column;
+  max-height: min(620px, calc(100vh - 90px));
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 24px 60px -18px rgba(15, 23, 42, 0.35), 0 4px 14px rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+  font-family: inherit;
+  overflow: hidden;
+  transform-origin: top left;
+  animation: nb-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes nb-in { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+.nb-head { display: flex; align-items: center; gap: 8px; padding: 16px 14px 10px 18px; }
+.nb-title { flex: 1; margin: 0; font-size: 16.5px; font-weight: 800; letter-spacing: -0.01em; }
+.nb-markall {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: transparent;
+  font: inherit; font-size: 12.5px; font-weight: 650; color: #1d4ed8;
+  cursor: pointer;
+}
+.nb-markall:hover:not(:disabled) { background: #eff6ff; }
+.nb-markall:disabled { color: #94a3b8; cursor: default; }
+.nb-close { display: none; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 9px; background: #f1f5f9; color: #334155; cursor: pointer; }
+
+.nb-tabs { display: flex; gap: 6px; padding: 0 18px 10px; border-bottom: 1px solid #eef2f7; }
+.nb-tab {
+  min-height: 30px; padding: 0 12px;
+  border: 1px solid #e2e8f0; border-radius: 999px;
+  background: #fff; font: inherit; font-size: 12.5px; font-weight: 650; color: #475569;
+  cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.nb-tab:hover { border-color: #cbd5e1; color: #0f172a; }
+.nb-tab.is-active { border-color: #0f172a; background: #0f172a; color: #fff; }
+
+.nb-list { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 10px; }
+.nb-group ul, .nb-skeleton { margin: 0; padding: 0; list-style: none; }
+.nb-day { margin: 12px 10px 4px; font-size: 11.5px; font-weight: 750; color: #64748b; }
+
+.nb-item {
+  display: flex; align-items: flex-start; gap: 12px;
+  width: 100%; padding: 11px 10px;
+  border: 0; border-radius: 12px;
+  background: transparent; text-align: left;
+  font: inherit; color: inherit; cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+.nb-item:hover { background: #f5f7fb; }
+.nb-item:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+.nb-item.is-unread { background: #f3f7ff; }
+.nb-item.is-unread:hover { background: #eaf1ff; }
+.nb-item.is-static { cursor: default; }
+
+.nb-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; }
+.tone-blue   .nb-icon { background: #e0edff; color: #1d4ed8; }
+.tone-violet .nb-icon { background: #efe9ff; color: #6d28d9; }
+.tone-teal   .nb-icon { background: #dcf5f1; color: #0f766e; }
+.tone-amber  .nb-icon { background: #fdf0d5; color: #b45309; }
+.tone-green  .nb-icon { background: #dcf3e4; color: #15803d; }
+.tone-indigo .nb-icon { background: #e4e7ff; color: #4338ca; }
+.tone-rose   .nb-icon { background: #fde4e8; color: #be123c; }
+.tone-slate  .nb-icon { background: #eef1f5; color: #475569; }
+
+.nb-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nb-item-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 650; line-height: 1.35; color: #0f172a; }
+.nb-item.is-unread .nb-item-title { font-weight: 800; }
+.nb-dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: #2563eb; }
+.nb-item-body { font-size: 13px; line-height: 1.45; color: #475569; overflow-wrap: anywhere; }
+.nb-item-meta { font-size: 11.5px; color: #64748b; }
+.nb-go { flex: none; align-self: center; color: #94a3b8; transition: transform 0.15s ease, color 0.15s ease; }
+.nb-item:hover .nb-go { color: #1d4ed8; transform: translateX(2px); }
+
+.nb-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 24px; text-align: center; }
+.nb-empty p { margin: 0; max-width: 280px; font-size: 13.5px; line-height: 1.5; color: #64748b; }
+.nb-empty-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: #f1f5f9; color: #64748b; }
+.nb-retry, .nb-more {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 34px; padding: 0 14px;
+  border: 1px solid #e2e8f0; border-radius: 10px; background: #fff;
+  font: inherit; font-size: 13px; font-weight: 650; color: #0f172a; cursor: pointer;
+}
+.nb-more { display: flex; width: calc(100% - 20px); margin: 8px 10px 2px; }
+.nb-retry:hover, .nb-more:hover:not(:disabled) { border-color: #cbd5e1; background: #f8fafc; }
+.nb-spin { animation: nb-spin 0.8s linear infinite; }
+@keyframes nb-spin { to { transform: rotate(360deg); } }
+
+/* Loading placeholders, shaped like rows */
+.nb-skeleton li { display: flex; gap: 12px; padding: 12px 10px; }
+.nb-skeleton li > span:first-child { flex: none; width: 36px; height: 36px; border-radius: 11px; }
+.nb-skeleton li > span:last-child { flex: 1; display: flex; flex-direction: column; gap: 8px; padding-top: 3px; }
+.nb-skeleton i { display: block; height: 10px; border-radius: 6px; }
+.nb-skeleton i:last-child { width: 62%; }
+.nb-skeleton li > span:first-child, .nb-skeleton i {
+  background: linear-gradient(90deg, #eef2f7 25%, #f7f9fc 50%, #eef2f7 75%) 0 0 / 200% 100%;
+  animation: nb-shimmer 1.3s ease-in-out infinite;
+}
+@keyframes nb-shimmer { to { background-position: -200% 0; } }
+
+/* Phone: a sheet across the screen */
+@media (max-width: 640px) {
+  .nb-scrim { display: block; position: fixed; inset: 0; z-index: 1199; background: rgba(15, 23, 42, 0.38); }
+  .nb-panel {
+    inset: auto 0 0 0 !important; width: auto !important;
+    max-height: 86vh; border-radius: 20px 20px 0 0;
+    transform-origin: bottom center;
+    animation-name: nb-up;
+  }
+  .nb-close { display: grid; }
+  .nb-item { padding: 12px 10px; }
+}
+@keyframes nb-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-panel, .nb-bell.has-unread svg, .nb-skeleton li > span:first-child, .nb-skeleton i, .nb-spin { animation: none; }
+}

@@ -5130,3 +5130,6 @@ button.advisor-card:hover .advisor-card-go svg { transform: translateX(3px); }
   .audit-row--5.audit-row--head { display: none; }
   .audit-input, .audit-input--wide { width: 100%; }
 }
+
+/* Notification bell: in the sidebar on desktop, in the top bar on smaller screens */
+.adm-sidebar-bell, .adm-mobilebar-bell { display: inline-flex; margin-left: auto; }

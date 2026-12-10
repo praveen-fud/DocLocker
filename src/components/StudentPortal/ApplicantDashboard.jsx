@@ -7,7 +7,9 @@ import {
 import DocumentViewer from "../DocumentViewer/DocumentViewer";
 import {
   fetchMyDocuments, fetchMyActivity, downloadMyDocument, downloadMyZip, openMyDocument,
+  fetchMyMessages, sendMyMessage, markMyMessagesRead,
 } from "../../utils/applicantApi";
+import MessageThread from "../MessageThread/MessageThread";
 import { LOAN_STATUS, loanStatusKey, formatAppliedOn, firstName } from "./studentRecord";
 import { percent } from "./profileFields";
 import "./ApplicantDashboard.css";
@@ -479,9 +481,29 @@ function StateBlock({ icon: Icon, text, action, spin }) {
 
 // ── The dashboard ─────────────────────────────────────────────────────────
 //   missing: [{ key, label, group, step }] — required items still to add
-export default function ApplicantDashboard({ view, onViewChange, student, applicationId, counts, missing, lenders, onEdit }) {
+export default function ApplicantDashboard({ view, onViewChange, student, applicationId, counts, missing, lenders, onEdit, onMessagesRead }) {
   const docs = useMyDocuments(view);
   const activity = useMyActivity(view);
+  const markRead = useCallback(() => { markMyMessagesRead(); onMessagesRead?.(); }, [onMessagesRead]);
+
+  if (view === "messages") {
+    return (
+      <div className="ad-page">
+        <PageHead title="Messages" text="Ask your advisor anything about your application. Replies show up here, and we’ll email you when there’s something new." />
+        <div className="ad-messages">
+          <MessageThread
+            title={student.advisor ? `With ${student.advisor} and the team` : "With your advisor team"}
+            audience="Only you and your advisor team can read this"
+            load={fetchMyMessages}
+            send={({ body }) => sendMyMessage(body)}
+            markRead={markRead}
+            placeholder="Ask a question or share an update…"
+            emptyText="No messages yet. Ask a question here and your advisor will reply."
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (view === "documents") {
     return (

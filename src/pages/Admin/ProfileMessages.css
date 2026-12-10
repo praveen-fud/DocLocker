@@ -1,0 +1,37 @@
+/* Messages tab: a short list of conversations beside the open one */
+.pm { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+.pm--single { grid-template-columns: minmax(0, 1fr); }
+.pm--loading, .pm--empty {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 200px;
+  border: 1px dashed var(--border-subtle, #e2e8f0); border-radius: 16px;
+  font-size: 14px; color: var(--text-muted, #64748b);
+}
+
+.pm-threads { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px; }
+.pm-thread {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
+  border: 1px solid transparent; border-radius: 13px; background: transparent;
+  font: inherit; text-align: left; color: var(--text-primary, #0f172a); cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.pm-thread:hover { background: var(--bg-raised, #f8fafc); }
+.pm-thread.is-on { border-color: var(--border-accent, #c7d2fe); background: var(--primary-tint, #eef2ff); }
+.pm-thread:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring, rgba(37, 99, 235, 0.3)); }
+.pm-thread-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; }
+.pm-thread-icon.is-student { background: #eff6ff; color: #1d4ed8; }
+.pm-thread-icon.is-lender { background: #ecfdf5; color: #047857; }
+.pm-thread-icon.is-internal { background: #f1f5f9; color: #475569; }
+.pm-thread-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pm-thread-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-thread-sub { font-size: 12px; color: var(--text-muted, #64748b); }
+.pm-unread {
+  flex: none; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px;
+  display: grid; place-items: center;
+  background: var(--primary, #2563eb); color: #fff; font-size: 12px; font-weight: 800;
+}
+
+@media (max-width: 860px) {
+  .pm { grid-template-columns: minmax(0, 1fr); }
+  .pm-threads { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 2px; }
+  .pm-thread { flex: none; width: auto; max-width: 240px; }
+}

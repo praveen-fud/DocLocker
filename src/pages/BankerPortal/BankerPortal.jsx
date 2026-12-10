@@ -5,7 +5,8 @@ import {
   UsersRound, LogOut, Menu, Hourglass, ShieldCheck, TriangleAlert, Info, Mail, Phone,
 } from "lucide-react";
 import { useStudent } from "../../context/StudentContext";
-import { getAllStudentsFromDrive, getStudentFiles, changeOwnPassword, updateLoanStatus, uploadSanctionLetter, downloadFile, downloadAllFiles } from "../../utils/driveApi";
+import { getAllStudentsFromDrive, getStudentFiles, changeOwnPassword, updateLoanStatus, uploadSanctionLetter, downloadFile, downloadAllFiles, buildFolderKey } from "../../utils/driveApi";
+import ProfileMessages from "../Admin/ProfileMessages";
 import { DOCUMENT_SCHEMA, getTotalRequiredFields, coApplicantFields, countUploadedFields } from "../../context/schemas";
 import DocumentViewer from "../../components/DocumentViewer/DocumentViewer";
 import BrandLogo from "../../components/BrandLogo/BrandLogo";
@@ -14,6 +15,9 @@ import { getBankLogo } from "../../utils/bankOptions";
 import { getApplicationId } from "../../utils/applicationId";
 import LenderKycGate from "./LenderKycGate";
 import { fetchLenderProfile } from "../../utils/lenderKyc";
+import NotificationBell from "../../components/Notifications/NotificationBell";
+import { staffNotifications } from "../../utils/notificationsApi";
+import { showError } from "../../utils/errorDialog";
 import "./BankerPortal.css";
 
 const LOAN_STATUS_CONFIG = {
@@ -148,10 +152,17 @@ function useFocusOnOpen(ref) {
 
 function StudentDrawer({
   student, groups, groupsLoading, groupsError, downloadingAll,
-  onClose, onUpdateLoan, onView, onDownloadFile, onDownloadAll,
+  onClose, onUpdateLoan, onView, onDownloadFile, onDownloadAll, focus,
 }) {
   const closeRef = useRef(null);
   useFocusOnOpen(closeRef);
+  // Arriving from a notification about a message: bring the conversation into view
+  const messagesRef = useRef(null);
+  useEffect(() => {
+    if (focus?.section !== "messages") return undefined;
+    const t = setTimeout(() => messagesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 250);
+    return () => clearTimeout(t);
+  }, [focus]);
 
   const p = student.personalInfo || {};
   const name = displayName(student);
@@ -215,6 +226,15 @@ function StudentDrawer({
             {REMARK_STATUSES.includes(student.loanStatus) && student.loanRemark && (
               <p className="bk-loan-remark">“{student.loanRemark}”</p>
             )}
+          </section>
+
+          <section ref={messagesRef} className="bk-messages" aria-labelledby="bk-msg-title">
+            <h3 id="bk-msg-title" className="bk-section-title">Messages with the advisor team</h3>
+            <ProfileMessages
+              studentKey={student.studentKey || buildFolderKey(student.name, studentIdentifier(student))}
+              studentName={name}
+              asLender
+            />
           </section>
 
           <section className="bk-docs" aria-labelledby="bk-docs-title">
@@ -504,6 +524,35 @@ export default function BankerPortal() {
     }
   };
 
+  // A notification was chosen: open that application (or the lender's details).
+  const [drawerFocus, setDrawerFocus] = useState(null);
+  const openNotification = async (link) => {
+    setNavOpen(false);
+    if (link.to === "profile") {
+      const r = await fetchLenderProfile("me").catch(() => null);
+      if (r?.success && !r.kyc?.complete) { setOpenStudent(null); setKycState("needed"); }
+      else showError("Your details are complete. Nothing needs uploading right now.", { title: "Nothing to do" });
+      return;
+    }
+    if (link.to !== "application" || !link.studentKey) return;
+    const keyOf = (s) => s.studentKey || String(buildFolderKey(s.name, studentIdentifier(s))).replace(/[^a-zA-Z0-9 _\-.]/g, "_").trim();
+    let found = students.find((s) => keyOf(s) === link.studentKey);
+    if (!found) {
+      try {
+        const fresh = (await getAllStudentsFromDrive()) || [];
+        setStudents(fresh);
+        found = fresh.find((s) => keyOf(s) === link.studentKey);
+      } catch { /* reported below */ }
+    }
+    if (!found) {
+      showError("This application isn’t shared with you any more.", { title: "Application not available" });
+      return;
+    }
+    setDrawerFocus({ section: link.section || null, n: Date.now() });
+    if (openStudent?.name !== found.name) void handleOpenStudent(found);
+  };
+  const bell = <NotificationBell api={staffNotifications} onOpen={openNotification} />;
+
   // Escape closes the top-most layer. The document viewer handles its own.
   useEffect(() => {
     const onKey = (e) => {
@@ -571,6 +620,7 @@ export default function BankerPortal() {
           <Menu size={22} />
         </button>
         <BrandLogo size="sm" />
+        {isMobile && <span className="bk-topbar-bell">{bell}</span>}
         <span className={`bk-avatar bk-avatar--${avatarTone(roleName)}`} title={`${roleName} · Banker`} aria-hidden="true">{initials(roleName)}</span>
       </header>
 
@@ -634,6 +684,7 @@ export default function BankerPortal() {
             <p className="bk-subtitle">Students shared with your bank for loan processing.</p>
           </div>
           <div className="bk-head-side">
+            {!isMobile && bell}
             <div className="bk-bank">
               <span className="bk-bank-label">Allotted Bank</span>
               <span className="bk-bank-value">
@@ -744,7 +795,7 @@ export default function BankerPortal() {
                         <button
                           type="button"
                           className="bk-view-btn"
-                          onClick={() => handleOpenStudent(s)}
+                          onClick={() => { setDrawerFocus(null); handleOpenStudent(s); }}
                           aria-label={`View ${name}`}
                         >
                           View
@@ -772,6 +823,7 @@ export default function BankerPortal() {
           onView={(f, files) => setPreviewFile({ file: f, files })}
           onDownloadFile={handleDownloadFile}
           onDownloadAll={handleDownloadAll}
+          focus={drawerFocus}
         />
       )}
 

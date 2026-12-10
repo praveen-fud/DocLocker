@@ -83,12 +83,24 @@ export const registerApplicant = async (details) => signedIn(await call('POST', 
 export const fetchSignupAdvisors = async () => (await call('GET', '/api/applicant/advisors')).advisors || [];
 export const lookupApplicant = (identifier) => call('POST', '/api/applicant/lookup', { identifier });
 export const signInApplicant = async (identifier, pin) => signedIn(await call('POST', '/api/applicant/sign-in', { identifier, pin }));
-export const createApplicantPin = async (identifier, pin) => signedIn(await call('POST', '/api/applicant/create-pin', { identifier, pin }));
+// A PIN is set (first time, or "forgot PIN") with a one-time code: emailed
+// by requestPinCode → { sent, to } | { sent: false, needsSetupCode }, or a
+// setup code the advisor created.
+export const requestPinCode = (identifier) => call('POST', '/api/applicant/pin-code', { identifier });
+export const createApplicantPin = async (identifier, pin, code) => signedIn(await call('POST', '/api/applicant/create-pin', { identifier, pin, code }));
 
 export const fetchMyApplication = () => call('GET', '/api/applicant/me', null, { auth: true });
 export const submitMyApplication = () => call('POST', '/api/applicant/submit', {}, { auth: true });
 export const fetchMyDocuments = async () => (await call('GET', '/api/applicant/documents', null, { auth: true })).groups || [];
 export const fetchMyActivity = async () => (await call('GET', '/api/applicant/activity', null, { auth: true })).items || [];
+
+// Messages with the student's advisor and team
+export const fetchMyMessages = () => call('GET', '/api/applicant/messages', null, { auth: true });
+export const sendMyMessage = async (body) => (await call('POST', '/api/applicant/messages', { body }, { auth: true })).message;
+export const markMyMessagesRead = () => call('POST', '/api/applicant/messages/read', {}, { auth: true }).catch(() => {});
+// A signed-in call for other helpers (notificationsApi.js).
+export const applicantCall = (method, path, body) => call(method, path, body, { auth: true });
+export const fetchMyUnread = async () => (await call('GET', '/api/applicant/messages/unread', null, { auth: true })).unread || 0;
 
 // Files come back as a blob (the session can't ride on a plain link) and
 // are handed to the browser to save.
