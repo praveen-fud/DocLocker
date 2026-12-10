@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
@@ -72,6 +72,8 @@ import {
   CalendarDays,
   ArrowRightLeft,
   Handshake,
+  FileUp,
+  Files,
 } from "lucide-react";
 import { useStudent } from "../../context/StudentContext";
 import { getAllStudentsFromDrive, deleteStudent, updateLoanStatus, uploadSanctionLetter, recoverMetaFromPdf, restoreMeta, buildFolderKey, getAuditLog, downloadAllFiles, downloadBundle, replaceStudentDocument, deleteStudentDocument, analyseStudentDocument } from "../../utils/driveApi";
@@ -116,6 +118,7 @@ import { buildIdentityReport } from "../../utils/identityCheck";
 import { buildDocumentChecks } from "../../utils/documentChecks";
 import { mergeExtractions } from "../../utils/readerAutoFill";
 import { getApplicationId } from "../../utils/applicationId";
+import { showError } from "../../utils/errorDialog";
 
 /* ─── Helpers ─────────────────────────────────────────────────── */
 
@@ -2400,6 +2403,84 @@ function SlotUploadButton({ item, onUpload }) {
   );
 }
 
+// One document slot on the profile's Documents tab. One file: View, and
+// for super admins a Manage menu (Replace file / Delete file). Several
+// files (a passport's two pages, an ITR year's files): a "3 files" toggle
+// that opens the list underneath, each file with its own View and Manage.
+function DocSlotRow({ item: it, canUpload, canManage, busyId, onView, onReplace, onDelete, onUpload }) {
+  const [open, setOpen] = useState(false);
+  const has = it.files.length > 0;
+  const many = it.files.length > 1;
+  const panelId = `slot-files-${(it.key || it.id || "").replace(/[^\w-]/g, "")}`;
+  const nameOf = (idx) => (many ? `${it.label} (file ${idx + 1})` : it.label);
+  const manageable = (f) => canManage && f.fieldId && (it.upload?.sectionKey || it.sectionKey);
+
+  const fileActions = (f, idx) => {
+    if (!f.id) {
+      return f.webViewLink
+        ? <a className="sp-btn sp-btn--sm" href={f.webViewLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Open in Drive</a>
+        : null;
+    }
+    const busy = busyId === f.id;
+    return (
+      <>
+        <button type="button" className="sp-btn sp-btn--sm" onClick={() => onView(f, it)} aria-label={`View ${nameOf(idx)}`}>
+          <Eye size={14} /> View
+        </button>
+        {manageable(f) && (busy
+          ? <span className="sp-doc-busy" role="status"><RefreshCw size={14} className="spin" aria-hidden="true" /> Working…</span>
+          : (
+            <ActionsMenu
+              label={`Manage ${nameOf(idx)}`}
+              text="Manage"
+              icon={Pencil}
+              className="sp-btn sp-btn--sm sp-doc-manage"
+              disabled={Boolean(busyId)}
+              items={[
+                { label: "Replace with a new file", icon: FileUp, onSelect: () => onReplace(f, idx, it) },
+                { label: "Delete this file", icon: Trash2, onSelect: () => onDelete(f, idx, it), danger: true },
+              ]}
+            />
+          ))}
+      </>
+    );
+  };
+
+  return (
+    <li className={`sp-check${has ? " is-done" : " is-missing"}${open ? " is-open" : ""}`}>
+      <span className="sp-check-icon" aria-hidden="true">{has ? <CheckCircle size={17} /> : <AlertCircle size={17} />}</span>
+      <span className="sp-check-text">
+        <span className="sp-check-label">{it.label}{!it.required && <em className="sp-optional">Optional</em>}</span>
+        <span className="sp-check-files" title={has ? it.files.map((f) => f.name).join("\n") : undefined}>
+          {!has ? "Not uploaded yet" : many ? `${it.files.length} files uploaded` : it.files[0].name}
+        </span>
+      </span>
+      {(has || canUpload) && (
+        <span className="sp-check-actions">
+          {many ? (
+            <button type="button" className="sp-files-toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)}>
+              <Files size={14} aria-hidden="true" /> {it.files.length} files
+              <ChevronDown size={14} aria-hidden="true" className="sp-files-caret" />
+            </button>
+          ) : has ? fileActions(it.files[0], 0) : null}
+          {canUpload && <SlotUploadButton item={it} onUpload={onUpload} />}
+        </span>
+      )}
+      {many && open && (
+        <ol className="sp-slot-files" id={panelId} aria-label={`${it.label} files`}>
+          {it.files.map((f, idx) => (
+            <li key={f.id || idx} className={busyId && busyId === f.id ? "is-busy" : undefined}>
+              <span className="sp-slot-file-no" aria-hidden="true">{idx + 1}</span>
+              <span className="sp-slot-file-name" title={f.name}>{f.name}</span>
+              <span className="sp-slot-file-actions">{fileActions(f, idx)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
 function ProfileRows({ rows }) {
   return (
     <dl className="sp-rows">
@@ -2537,7 +2618,7 @@ function StudentProfile({
 
   // ── Super admin: replace or delete one file ──
   const slotSection = (it) => it.upload?.sectionKey || it.sectionKey;
-  const pageLabel = (f, it, idx) => `${it.label}${it.files.length > 1 ? ` (page ${idx + 1})` : ""}`;
+  const pageLabel = (f, it, idx) => `${it.label}${it.files.length > 1 ? ` (file ${idx + 1})` : ""}`;
   const pickReplacement = (f, it, idx) => {
     replaceTarget.current = { f, it, idx };
     if (replaceInput.current) {
@@ -2558,11 +2639,15 @@ function StudentProfile({
       const old = student.uploads?.[sectionKey]?.[f.fieldId] || {};
       const ok = await onStaffUpload?.(sectionKey, f.fieldId, { ...old, ...rec });
       if (reader?.extraction) await onStaffExtracted?.(sectionKey, f.fieldId, reader.extraction);
-      setDocMsg(ok === false
-        ? { type: "err", text: `${pageLabel(f, it, idx)} was replaced, but the checklist didn’t update. Refresh to see it.` }
-        : { type: "ok", text: `${pageLabel(f, it, idx)} replaced.` });
+      if (ok === false) showError({ title: "Checklist not updated", message: `${pageLabel(f, it, idx)} was replaced, but the checklist didn’t update.`, hint: "Refresh the page to see it.", file: file.name });
+      else setDocMsg({ type: "ok", text: `${pageLabel(f, it, idx)} replaced.` });
     } catch (e) {
-      setDocMsg({ type: "err", text: e.rejected ? `Not replaced: ${e.message}` : (e.message || "Couldn’t replace the document.") });
+      showError(e, {
+        title: e.rejected ? `${pageLabel(f, it, idx)} not replaced` : `Couldn’t replace ${pageLabel(f, it, idx)}`,
+        file: file.name,
+        onRetry: () => pickReplacement(f, it, idx),
+        retryLabel: "Choose another file",
+      });
     } finally {
       setDocBusy(null);
     }
@@ -2577,31 +2662,23 @@ function StudentProfile({
       setDeleting(null);
       if (viewing?.id === f.id) setViewing(null);
       const ok = await onStaffUpload?.(sectionKey, f.fieldId, null);
-      setDocMsg(ok === false
-        ? { type: "err", text: `${pageLabel(f, it, idx)} was deleted, but the checklist didn’t update. Refresh to see it.` }
-        : { type: "ok", text: `${pageLabel(f, it, idx)} deleted. The student can upload it again from their portal.` });
+      if (ok === false) showError({ title: "Checklist not updated", message: `${pageLabel(f, it, idx)} was deleted, but the checklist didn’t update.`, hint: "Refresh the page to see it." });
+      else setDocMsg({ type: "ok", text: `${pageLabel(f, it, idx)} deleted. The student can upload it again from their portal.` });
     } catch (e) {
       setDeleting(null);
-      setDocMsg({ type: "err", text: e.message || "Couldn’t delete the document." });
+      showError(e, { title: `Couldn’t delete ${pageLabel(f, it, idx)}`, file: f.name });
     } finally {
       setDocBusy(null);
     }
   };
-  // The super admin's Replace and Delete buttons for one file
-  const docTools = (f, it, idx) => {
-    if (!canManageDocs || !f.fieldId || !slotSection(it)) return null;
-    const busy = docBusy === f.id;
-    const label = pageLabel(f, it, idx);
-    return (
-      <span className="sp-doc-tools">
-        <button type="button" className="sp-icon-btn" onClick={() => pickReplacement(f, it, idx)} disabled={Boolean(docBusy)} aria-label={`Replace ${label}`} title="Replace">
-          {busy ? <RefreshCw size={14} className="spin" /> : <RefreshCw size={14} />}
-        </button>
-        <button type="button" className="sp-icon-btn is-danger" onClick={() => setDeleting({ f, it, idx })} disabled={Boolean(docBusy)} aria-label={`Delete ${label}`} title="Delete">
-          <Trash2 size={14} />
-        </button>
-      </span>
-    );
+  // What every document row on the Documents tab shares
+  const slotProps = {
+    canUpload: canUploadDocs,
+    canManage: canManageDocs,
+    busyId: docBusy,
+    onView: (f, it) => setViewing({ id: f.id, name: f.name, slot: it.label }),
+    onReplace: (f, idx, it) => pickReplacement(f, it, idx),
+    onDelete: (f, idx, it) => setDeleting({ f, it, idx }),
   };
   useEffect(() => {
     let cancelled = false;
@@ -2981,28 +3058,7 @@ function StudentProfile({
                     {studyItems.map((it) => {
                       const has = it.files.length > 0;
                       if (!has && !it.required) return null; // empty optional slots stay out of the way
-                      return (
-                        <li key={it.key} className={`sp-check${has ? " is-done" : " is-missing"}`}>
-                          <span className="sp-check-icon" aria-hidden="true">{has ? <CheckCircle size={17} /> : <AlertCircle size={17} />}</span>
-                          <span className="sp-check-text">
-                            <span className="sp-check-label">{it.label}{!it.required && <em className="sp-optional">Optional</em>}</span>
-                            <span className="sp-check-files">{has ? it.files.map((f) => f.name).join(", ") : "Not uploaded yet"}</span>
-                          </span>
-                          {(has || canUploadDocs) && (
-                            <span className="sp-check-actions">
-                              {it.files.map((f, idx) => (
-                                f.id
-                                  ? <Fragment key={f.id}>
-                                      <button type="button" className="sp-btn sp-btn--sm" onClick={() => setViewing({ id: f.id, name: f.name, slot: it.label })}><Eye size={15} /> {it.files.length > 1 ? `Page ${idx + 1}` : "View"}</button>
-                                      {docTools(f, it, idx)}
-                                    </Fragment>
-                                  : f.webViewLink && <a key={idx} className="sp-btn sp-btn--sm" href={f.webViewLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Drive</a>
-                              ))}
-                              {canUploadDocs && <SlotUploadButton item={it} onUpload={(item) => setUploadSlot({ ...item, group: "Academic documents and passport" })} />}
-                            </span>
-                          )}
-                        </li>
-                      );
+                      return <DocSlotRow key={it.key} item={it} {...slotProps} onUpload={(item) => setUploadSlot({ ...item, group: "Academic documents and passport" })} />;
                     })}
                   </ul>
                 </section>
@@ -3070,30 +3126,7 @@ function StudentProfile({
                       {g.items.map((it) => {
                         const has = it.files.length > 0;
                         if (!has && !it.required) return null; // empty optional slots stay out of the way
-                        return (
-                          <li key={it.id} className={`sp-check${has ? " is-done" : " is-missing"}`}>
-                            <span className="sp-check-icon" aria-hidden="true">{has ? <CheckCircle size={17} /> : <AlertCircle size={17} />}</span>
-                            <span className="sp-check-text">
-                              <span className="sp-check-label">{it.label}{!it.required && <em className="sp-optional">Optional</em>}</span>
-                              <span className="sp-check-files">
-                                {has ? it.files.map((f) => f.name).join(", ") : "Not uploaded yet"}
-                              </span>
-                            </span>
-                            {(has || canUploadDocs) && (
-                              <span className="sp-check-actions">
-                                {it.files.map((f, idx) => (
-                                  f.id
-                                    ? <Fragment key={f.id}>
-                                        <button type="button" className="sp-btn sp-btn--sm" onClick={() => setViewing({ id: f.id, name: f.name, slot: it.label })}><Eye size={15} /> {it.files.length > 1 ? `Page ${idx + 1}` : "View"}</button>
-                                        {docTools(f, it, idx)}
-                                      </Fragment>
-                                    : f.webViewLink && <a key={idx} className="sp-btn sp-btn--sm" href={f.webViewLink} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Drive</a>
-                                ))}
-                                {canUploadDocs && <SlotUploadButton item={it} onUpload={(item) => setUploadSlot({ ...item, group: g.title })} />}
-                              </span>
-                            )}
-                          </li>
-                        );
+                        return <DocSlotRow key={it.id} item={{ ...it, key: `${g.key}-${it.id}` }} {...slotProps} onUpload={(item) => setUploadSlot({ ...item, group: g.title })} />;
                       })}
                     </ul>
                   </section>
@@ -3493,7 +3526,9 @@ function DocRing({ pct }) {
 // Actions menu (row kebab, header overflow). Rendered position: fixed from the
 // trigger's rect so it is never clipped by the table's scroll container; it
 // follows the trigger on scroll/resize and closes on Escape or outside click.
-function ActionsMenu({ label, items, icon: TriggerIcon = MoreVertical, className = "adm-kebab" }) {
+// text: a visible word next to the icon (with a down arrow); without it the
+// trigger is the icon alone.
+function ActionsMenu({ label, items, icon: TriggerIcon = MoreVertical, className = "adm-kebab", text, disabled = false }) {
   const [pos, setPos] = useState(null);
   const open = pos !== null;
   const btnRef = useRef(null);
@@ -3555,8 +3590,11 @@ function ActionsMenu({ label, items, icon: TriggerIcon = MoreVertical, className
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
+        disabled={disabled}
       >
-        <TriggerIcon size={17} />
+        {text
+          ? <><TriggerIcon size={14} aria-hidden="true" /> {text} <ChevronDown size={13} aria-hidden="true" className="adm-rowmenu-caret" /></>
+          : <TriggerIcon size={17} />}
       </button>
       {open && (
         <>
@@ -6315,7 +6353,6 @@ export default function Admin() {
   // "requests" instead of the default access-management view.
   const [bankPanel, setBankPanel] = useState("access");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   // Tracks the expanded row by a stable per-student key (driveUrl, falling
   // back to email/phone/name), NOT by array index or by name alone. Both of
   // those break as soon as the list is filtered/reordered or two students
@@ -6386,12 +6423,11 @@ export default function Admin() {
 
   const loadStudents = useCallback(async () => {
     setLoading(true);
-    setError("");
     try {
       const fetched = await getAllStudentsFromDrive();
       setStudents(fetched || []);
     } catch (e) {
-      setError("Could not load students: " + e.message);
+      showError(e, { title: "Couldn't load students", hint: "Check your internet connection, then press Refresh at the top of the page." });
       setStudents([]);
     } finally {
       setLoading(false);
@@ -6473,7 +6509,7 @@ export default function Admin() {
       // optimistic local removal alone.
       void loadStudents();
     } catch (e) {
-      setError("Delete failed: " + e.message);
+      showError(e, { title: `Couldn't delete ${displayName(student.name)}` });
     } finally {
       setDeleting(false);
     }
@@ -6544,7 +6580,7 @@ export default function Admin() {
         baseJson: JSON.stringify(storedCopy(base)),
       })
         .catch(() => ({ success: false }));
-      if (!r?.success) setError(`The file was uploaded, but ${displayName(student.name)}'s checklist didn't update. Refresh and check the Documents tab.`);
+      if (!r?.success) showError({ title: "Checklist not updated", message: `The file was uploaded, but ${displayName(student.name)}'s checklist didn't update.`, hint: "Refresh the page and check the Documents tab." });
       return Boolean(r?.success);
     });
     return uploadSaves.current;
@@ -6640,41 +6676,46 @@ export default function Admin() {
     return (e && duplicateIdentifiers.has(e)) || (p && duplicateIdentifiers.has(p));
   };
 
-  // Advisor scope applies everywhere on the dashboard — stats, list, everything.
-  // Advisors are locked to their own students; superadmins can narrow via advisorFilter.
-  // bankerFilter narrows further, on top of whichever scope above already applies.
-  const scopedStudents = students.filter((s) => {
-    if (adminRole === "advisor" && s.advisor !== adminAdvisorName) return false;
+  // Everyone this person may see: advisors are locked to their own
+  // students. The dashboard and the other pages use this list, so filtering
+  // the Students page never changes them.
+  const myStudents = students.filter((s) => !(adminRole === "advisor" && s.advisor !== adminAdvisorName));
+  // The Students page's advisor and lender filters narrow it further; its
+  // list and quick-filter counts use this.
+  const scopedStudents = myStudents.filter((s) => {
     if (adminRole !== "advisor" && advisorFilter !== "all" && s.advisor !== advisorFilter) return false;
     if (bankerFilter !== "all" && !(s.sharedBankers || []).includes(bankerFilter)) return false;
     return true;
   });
 
-  const stats = {
-    total: scopedStudents.length,
-    complete: scopedStudents.filter((s) => getOverallProgress(s) === 100).length,
-    inProgress: scopedStudents.filter((s) => { const p = getOverallProgress(s); return p > 0 && p < 100; }).length,
-    notStarted: scopedStudents.filter((s) => getOverallProgress(s) === 0).length,
-    avgProgress: scopedStudents.length
-      ? Math.round(scopedStudents.reduce((sum, s) => sum + getOverallProgress(s), 0) / scopedStudents.length)
-      : 0,
-    // Real, not fabricated — a genuine count of students created in the last
-    // 7 days, used as the KPI card's trend line instead of a fake "vs last
-    // month" percentage we have no historical snapshots to actually compute.
-    newThisWeek: scopedStudents.filter((s) => {
-      const t = s.createdAt ? Date.parse(s.createdAt) : NaN;
-      return !Number.isNaN(t) && nowRef - t <= 7 * 24 * 60 * 60 * 1000;
-    }).length,
-  };
-
-  const loanStats = {
-    pending:    scopedStudents.filter((s) => !s.loanStatus || s.loanStatus === "pending").length,
-    inprocess:  scopedStudents.filter((s) => s.loanStatus === "inprocess").length,
-    sanctioned: scopedStudents.filter((s) => s.loanStatus === "sanctioned").length,
-    disbursed:  scopedStudents.filter((s) => s.loanStatus === "disbursed").length,
-    rejected:   scopedStudents.filter((s) => s.loanStatus === "rejected").length,
-    dropped:    scopedStudents.filter((s) => s.loanStatus === "dropped").length,
-  };
+  // Document and loan counts for a list of students
+  const countsFor = (list) => ({
+    stats: {
+      total: list.length,
+      complete: list.filter((s) => getOverallProgress(s) === 100).length,
+      inProgress: list.filter((s) => { const p = getOverallProgress(s); return p > 0 && p < 100; }).length,
+      notStarted: list.filter((s) => getOverallProgress(s) === 0).length,
+      avgProgress: list.length ? Math.round(list.reduce((sum, s) => sum + getOverallProgress(s), 0) / list.length) : 0,
+      // Real, not fabricated — a genuine count of students created in the last
+      // 7 days, used as the KPI card's trend line instead of a fake "vs last
+      // month" percentage we have no historical snapshots to actually compute.
+      newThisWeek: list.filter((s) => {
+        const t = s.createdAt ? Date.parse(s.createdAt) : NaN;
+        return !Number.isNaN(t) && nowRef - t <= 7 * 24 * 60 * 60 * 1000;
+      }).length,
+    },
+    loanStats: {
+      pending:    list.filter((s) => !s.loanStatus || s.loanStatus === "pending").length,
+      inprocess:  list.filter((s) => s.loanStatus === "inprocess").length,
+      sanctioned: list.filter((s) => s.loanStatus === "sanctioned").length,
+      disbursed:  list.filter((s) => s.loanStatus === "disbursed").length,
+      rejected:   list.filter((s) => s.loanStatus === "rejected").length,
+      dropped:    list.filter((s) => s.loanStatus === "dropped").length,
+    },
+  });
+  // Students page (filtered) and dashboard (never filtered)
+  const { stats, loanStats } = countsFor(scopedStudents);
+  const { stats: dashStats, loanStats: dashLoanStats } = countsFor(myStudents);
 
   // Advisor dropdown options always list every advisor, regardless of current scope.
   const advisorList = Array.from(
@@ -6688,7 +6729,7 @@ export default function Admin() {
     ? consultancies.map((c) => c.name).sort((a, b) => a.localeCompare(b))
     : Array.from(
       new Set(
-        scopedStudents
+        myStudents
           .map((s) => (s.personalInfo?.consultantNameLoc || "").trim())
           .filter(Boolean),
       ),
@@ -6830,8 +6871,8 @@ export default function Admin() {
       // A line about the book itself; the date sits in the chip above
       sub: loading && students.length === 0
         ? "Loading your students…"
-        : stats.total
-          ? `${stats.total} student file${stats.total === 1 ? "" : "s"}, ${stats.newThisWeek} new this week. Here’s where every application stands.`
+        : dashStats.total
+          ? `${dashStats.total} student file${dashStats.total === 1 ? "" : "s"}, ${dashStats.newThisWeek} new this week. Here’s where every application stands.`
           : "No students yet. Add your first student and their file starts here.",
     },
     students: {
@@ -6944,7 +6985,7 @@ export default function Admin() {
 
   // The open student's profile: a page in place of the main content.
   const profileSteps = profileList
-    ? profileList.map((k) => scopedStudents.find((x) => studentKey(x) === k)).filter(Boolean)
+    ? profileList.map((k) => myStudents.find((x) => studentKey(x) === k)).filter(Boolean)
     : filtered;
   const profileIndex = expandedKey ? profileSteps.findIndex((x) => studentKey(x) === expandedKey) : -1;
   const profileStudent = profileIndex >= 0 ? profileSteps[profileIndex] : null;
@@ -7027,13 +7068,13 @@ export default function Admin() {
               onOpen={() => { setSection("banks"); setBankPanel("requests"); }}
             />
             <DashboardHome
-              students={scopedStudents}
+              students={myStudents}
               loading={loading && students.length === 0}
               adminRole={adminRole}
               companies={companies}
               bankers={bankers}
-              stats={stats}
-              loanStats={loanStats}
+              stats={dashStats}
+              loanStats={dashLoanStats}
               onOpenStudents={openStudents}
               onOpenProfile={openProfile}
               onOpenCompanies={() => setSection("companies")}
@@ -7057,7 +7098,7 @@ export default function Admin() {
             <div className="admin-empty"><div className="admin-empty-icon"><Handshake size={28} /></div><h3>Loading consultancies…</h3><p>If this stays, the consultancy list isn't available on this server yet.</p></div>
           ) : (
             <ConsultanciesSection
-              students={scopedStudents}
+              students={myStudents}
               adminRole={adminRole}
               consultancies={consultancies}
               onReload={loadConsultancies}
@@ -7078,7 +7119,7 @@ export default function Admin() {
 
         {section === "banks" && (
           <BankerAccessSection
-            students={scopedStudents}
+            students={myStudents}
             onOpenStudent={(st) => openProfile(st)}
             onAccessChanged={handleAccessChanged}
             onBankersChanged={loadBankers}
@@ -7233,13 +7274,6 @@ export default function Admin() {
             </div>
           )}
 
-          {error && (
-            <div className="admin-error animate-fade-in" role="alert">
-              <AlertCircle size={15} />
-              {error}
-              <button className="close-err" onClick={() => setError("")} aria-label="Dismiss error"><X size={13} /></button>
-            </div>
-          )}
 
           {selectedKeys.size > 0 && (
             <div className="bulk-toolbar animate-fade-in">

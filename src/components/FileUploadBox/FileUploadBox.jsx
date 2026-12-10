@@ -24,6 +24,7 @@ import { uploadDocument } from "../../utils/driveApi";
 import { PDF_UNLOCK_URL, OFTEN_LOCKED, isLockedPdf } from "../../utils/pdfUnlock";
 import CameraCapture from "../CameraCapture/CameraCapture";
 import { iconFor, splitLabel, statusFromExtraction } from "./docMeta";
+import { showError } from "../../utils/errorDialog";
 import "./FileUploadBox.css";
 
 const MAX_BYTES = 25 * 1024 * 1024; // 25 MB
@@ -125,6 +126,19 @@ function friendlyError(e) {
     return "We couldn't reach the server. Check your internet connection and try again.";
   }
   return e?.message || "Upload failed. Please try again.";
+}
+
+// The same failure as a pop-up, so it is seen even when the card is
+// scrolled out of view. The card keeps its own note (and retry button).
+function popUploadError(field, file, message, { rejected = false, onRetry } = {}) {
+  showError({
+    title: rejected ? `Not accepted for ${field.label}` : `${field.label} didn't upload`,
+    message,
+    rejected,
+    file: file?.name,
+    onRetry,
+    retryLabel: rejected ? "Choose another file" : "Try again",
+  });
 }
 
 const LOCKED_MESSAGE = "This PDF is locked with a password, so we can't open it. Unlock it on Nexfile, then upload the unlocked file here.";
@@ -377,13 +391,17 @@ function SingleUploadBox({ anchorId, field, studentName, studentIdentifier, subF
 
     const ext = file.name.split(".").pop().toLowerCase();
     if (!getAllowedExts(field).includes(ext)) {
-      setError(`This file type isn't accepted here. Please choose a ${formatTypes(field)} file.`);
+      const msg = `This file type isn't accepted here. Please choose a ${formatTypes(field)} file.`;
+      setError(msg);
       setInvalid(true);
+      popUploadError(field, file, msg);
       return;
     }
     if (file.size > MAX_BYTES) {
-      setError(`This file is ${formatBytes(file.size)}. The limit is ${MAX_LABEL} — please choose a smaller file.`);
+      const msg = `This file is ${formatBytes(file.size)}. The limit is ${MAX_LABEL} — please choose a smaller file.`;
+      setError(msg);
       setInvalid(true);
+      popUploadError(field, file, msg);
       return;
     }
     // A locked PDF is never sent: we couldn't open it anyway
@@ -391,6 +409,7 @@ function SingleUploadBox({ anchorId, field, studentName, studentIdentifier, subF
       setError(LOCKED_MESSAGE);
       setInvalid(true);
       setLocked(true);
+      popUploadError(field, file, LOCKED_MESSAGE);
       return;
     }
 
@@ -415,6 +434,10 @@ function SingleUploadBox({ anchorId, field, studentName, studentIdentifier, subF
       setRejected(Boolean(e.rejected));
       setRetryFile(e.rejected ? null : file);
       setUploading(false);
+      popUploadError(field, file, friendlyError(e), {
+        rejected: Boolean(e.rejected),
+        onRetry: e.rejected ? () => replaceRef.current?.click() : () => handleFile(file),
+      });
       return;
     }
 
@@ -559,6 +582,7 @@ function MultiUploadBox({ anchorId, field, studentName, studentIdentifier, subFo
   const [read, setRead]   = useState({ status: null, error: "" });
   const [limitMsg, setLimitMsg] = useState("");
   const queueRef = useRef(queue);
+  const lastError = useRef({});
   useEffect(() => { queueRef.current = queue; }, [queue]);
   const previews = usePreviewUrls();
   const titleId = useId();
@@ -574,15 +598,20 @@ function MultiUploadBox({ anchorId, field, studentName, studentIdentifier, subFo
   const uploadFile = async (file, slotKey) => {
     const ext = file.name.split(".").pop().toLowerCase();
     if (!getAllowedExts(field).includes(ext)) {
-      patch(slotKey, { status: "error", invalid: true, error: `This file type isn't accepted. Please choose a ${formatTypes(field)} file.` });
+      const msg = `This file type isn't accepted. Please choose a ${formatTypes(field)} file.`;
+      patch(slotKey, { status: "error", invalid: true, error: msg });
+      lastError.current[slotKey] = { file, msg };
       return "error";
     }
     if (file.size > MAX_BYTES) {
-      patch(slotKey, { status: "error", invalid: true, error: `This file is ${formatBytes(file.size)} — the limit is ${MAX_LABEL}.` });
+      const msg = `This file is ${formatBytes(file.size)} — the limit is ${MAX_LABEL}.`;
+      patch(slotKey, { status: "error", invalid: true, error: msg });
+      lastError.current[slotKey] = { file, msg };
       return "error";
     }
     if (await isLockedPdf(file)) {
       patch(slotKey, { status: "error", invalid: true, locked: true, error: LOCKED_MESSAGE });
+      lastError.current[slotKey] = { file, msg: LOCKED_MESSAGE };
       return "error";
     }
 
@@ -605,6 +634,7 @@ function MultiUploadBox({ anchorId, field, studentName, studentIdentifier, subFo
     } catch (e) {
       const status = e.rejected ? "rejected" : "error";
       patch(slotKey, { status, error: friendlyError(e) });
+      lastError.current[slotKey] = { file, msg: friendlyError(e), rejected: Boolean(e.rejected) };
       return status;
     }
 
@@ -626,14 +656,24 @@ function MultiUploadBox({ anchorId, field, studentName, studentIdentifier, subFo
   // once the rest of the batch is saved.
   const uploadBatch = async (items) => {
     const retry = [];
+    const outcomes = {};
     for (const it of items) {
       const outcome = await uploadFile(it.file, it.key);
+      outcomes[it.key] = outcome;
       if (outcome === "rejected") retry.push(it);
     }
     if (retry.length && retry.length < items.length) {
-      for (const it of retry) await uploadFile(it.file, it.key);
+      for (const it of retry) outcomes[it.key] = await uploadFile(it.file, it.key);
     }
+    // One pop-up per file that finally failed (not for a page that passed on its second try)
+    for (const it of items) reportOutcome(it.key, outcomes[it.key]);
   };
+  const reportOutcome = (key, outcome) => {
+    const err = lastError.current[key];
+    delete lastError.current[key];
+    if (outcome !== "done" && err) popUploadError(field, err.file, err.msg, { rejected: err.rejected });
+  };
+  const uploadAndReport = async (file, key) => reportOutcome(key, await uploadFile(file, key));
 
   const addFiles = (files) => {
     let arr = Array.from(files);
@@ -663,7 +703,7 @@ function MultiUploadBox({ anchorId, field, studentName, studentIdentifier, subFo
       uploadBatch(arr.map((file, i) => ({ file, key: keys[i] })));
     } else {
       // Plain slots: upload concurrently, as before.
-      arr.forEach((file, i) => uploadFile(file, keys[i]));
+      arr.forEach((file, i) => uploadAndReport(file, keys[i]));
     }
   };
 
@@ -781,7 +821,7 @@ function MultiUploadBox({ anchorId, field, studentName, studentIdentifier, subFo
                   </a>
                 )}
                 {item.status === "error" && item.file && !item.invalid && (
-                  <button type="button" className="doc-icon-btn" onClick={() => uploadFile(item.file, item.key)} aria-label={`Try uploading ${item.name} again`} title="Try again">
+                  <button type="button" className="doc-icon-btn" onClick={() => uploadAndReport(item.file, item.key)} aria-label={`Try uploading ${item.name} again`} title="Try again">
                     <RefreshCw size={16} aria-hidden="true" />
                   </button>
                 )}

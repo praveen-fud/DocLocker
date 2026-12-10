@@ -1,0 +1,91 @@
+/* Error pop-up (ErrorDialogHost). Uses the app's theme variables with
+   fallbacks, so it looks right on the student portal and the admin panel. */
+.errdlg-backdrop {
+  position: fixed; inset: 0; z-index: 10000;
+  display: grid; place-items: center; padding: 20px;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: errdlg-fade 0.16s ease-out;
+}
+
+.errdlg {
+  --errdlg-accent: #dc2626;
+  --errdlg-tint: #fef2f2;
+  position: relative;
+  width: min(460px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 22px 22px 18px;
+  border-radius: 18px;
+  border: 1px solid var(--border-subtle, #e5e7eb);
+  border-top: 4px solid var(--errdlg-accent);
+  background: var(--bg-surface, #fff);
+  box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.35), 0 2px 6px rgba(15, 23, 42, 0.08);
+  color: var(--text-primary, #0f172a);
+  font-family: inherit;
+  animation: errdlg-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.errdlg.is-rejected { --errdlg-accent: #d97706; --errdlg-tint: #fffbeb; }
+
+.errdlg-x {
+  position: absolute; top: 12px; right: 12px;
+  display: grid; place-items: center; width: 32px; height: 32px;
+  border: 0; border-radius: 9px; background: transparent;
+  color: var(--text-muted, #64748b); cursor: pointer;
+}
+.errdlg-x:hover { background: var(--bg-raised, #f1f5f9); color: var(--text-primary, #0f172a); }
+
+.errdlg-head { display: flex; align-items: center; gap: 14px; padding-right: 34px; }
+.errdlg-icon {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 13px; background: var(--errdlg-tint); color: var(--errdlg-accent);
+}
+.errdlg-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.errdlg-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
+.errdlg-count { font-size: 12px; font-weight: 600; color: var(--text-muted, #64748b); }
+
+.errdlg-file {
+  display: flex; align-items: center; gap: 7px;
+  margin: 16px 0 0; padding: 7px 10px;
+  border-radius: 9px; background: var(--bg-raised, #f8fafc);
+  font-size: 12.5px; font-weight: 600; color: var(--text-secondary, #475569);
+}
+.errdlg-file span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.errdlg-file svg { flex: none; }
+
+.errdlg-msg { margin: 14px 0 0; font-size: 14.5px; line-height: 1.55; color: var(--text-primary, #0f172a); }
+
+.errdlg-hint {
+  display: flex; gap: 10px; margin-top: 14px; padding: 12px 14px;
+  border-radius: 12px; background: var(--errdlg-tint);
+  color: var(--errdlg-accent);
+}
+.errdlg-hint svg { flex: none; margin-top: 1px; }
+.errdlg-hint strong { display: block; font-size: 12.5px; font-weight: 700; }
+.errdlg-hint p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--text-primary, #0f172a); }
+
+.errdlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.errdlg-btn {
+  min-height: 40px; padding: 0 18px; border-radius: 10px;
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+.errdlg-btn:active { transform: translateY(1px); }
+.errdlg-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring, rgba(37, 99, 235, 0.35)); }
+.errdlg-btn--primary { border: 0; background: var(--primary, #2563eb); color: #fff; }
+.errdlg-btn--primary:hover { background: var(--primary-hover, #1d4ed8); }
+.errdlg-btn--ghost { border: 1px solid var(--border-subtle, #e2e8f0); background: var(--bg-surface, #fff); color: var(--text-primary, #0f172a); }
+.errdlg-btn--ghost:hover { background: var(--bg-raised, #f8fafc); }
+
+@keyframes errdlg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes errdlg-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .errdlg-backdrop, .errdlg { animation: none; }
+}
+@media (max-width: 480px) {
+  .errdlg-backdrop { place-items: end center; padding: 12px; }
+  .errdlg { border-radius: 16px; }
+  .errdlg-actions { flex-direction: column-reverse; }
+  .errdlg-btn { width: 100%; }
+}

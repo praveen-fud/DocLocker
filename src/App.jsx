@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-
 import { StudentProvider, useStudent } from "./context/StudentContext";
 import { BrandProvider } from "./context/BrandContext";
 import Home from "./pages/Home/Home";
+import ErrorDialogHost from "./components/ErrorDialog/ErrorDialog";
 import "./index.css";
 import "./theme/orbit.css";
 
@@ -70,6 +71,7 @@ export default function App() {
       <StudentProvider>
         <BrandProvider>
           <AppRoutes />
+          <ErrorDialogHost />
         </BrandProvider>
       </StudentProvider>
     </BrowserRouter>

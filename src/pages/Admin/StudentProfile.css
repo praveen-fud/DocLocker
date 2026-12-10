@@ -573,11 +573,69 @@ button.sp-dir-crumb:hover { background: var(--bg-hover); color: var(--primary); 
 }
 @media (prefers-reduced-motion: reduce) { .sp-page { animation: none; } }
 
-/* Super admin: replace / delete one file (sits right after its View button) */
-.sp-doc-tools { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-surface); }
-.sp-doc-tools .sp-icon-btn { width: 30px; height: 30px; border-radius: 8px; }
-.sp-doc-tools .sp-icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); }
-.sp-icon-btn.is-danger:hover:not(:disabled) { background: #fef2f2; color: #dc2626; }
+/* ── Document rows (DocSlotRow in Admin.jsx) ── */
+.sp-check { transition: background 0.15s ease; }
+.sp-check-actions { align-items: center; flex-wrap: nowrap; }
+.sp-check-actions .adm-rowmenu { display: inline-flex; }
+
+/* "Manage" — a labelled menu (Replace / Delete) instead of bare icons */
+.sp-doc-manage { gap: 6px; }
+.sp-doc-manage .adm-rowmenu-caret { margin-left: -1px; color: var(--text-muted); transition: transform 0.18s ease; }
+.sp-doc-manage[aria-expanded="true"] { border-color: var(--border-accent); background: var(--primary-tint); color: var(--primary-hover); }
+.sp-doc-manage[aria-expanded="true"] .adm-rowmenu-caret { transform: rotate(180deg); }
+.sp-doc-manage:focus-visible, .sp-files-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); }
+.sp-doc-busy { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 8px; background: var(--primary-tint); font-size: 13px; font-weight: 600; color: var(--primary); }
+
+/* Several files in one slot: a count that opens the list */
+.sp-files-toggle {
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 34px; padding: 0 10px 0 12px;
+  border: 1px solid var(--border-accent); border-radius: 999px;
+  background: var(--primary-tint-strong);
+  font: inherit; font-size: 13px; font-weight: 700; color: var(--primary);
+  cursor: pointer; white-space: nowrap;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.sp-files-toggle:hover { background: var(--primary-tint); }
+.sp-files-caret { transition: transform 0.2s ease; }
+.sp-files-toggle[aria-expanded="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sp-files-toggle[aria-expanded="true"] .sp-files-caret { transform: rotate(180deg); }
+
+.sp-check.is-open { margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 14px; background: var(--bg-raised); }
+.sp-check.is-open + .sp-check { border-top-color: transparent; }
+.sp-slot-files {
+  grid-column: 1 / -1;
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 2px 0 2px 34px; padding: 0;
+  list-style: none;
+  animation: sp-files-in 0.18s ease-out;
+}
+.sp-slot-files > li {
+  display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--border-dim); border-radius: 12px;
+  background: var(--bg-surface);
+}
+.sp-slot-files > li.is-busy { border-color: var(--border-accent); }
+.sp-slot-file-no {
+  display: grid; place-items: center; width: 26px; height: 26px;
+  border-radius: 8px; background: var(--primary-tint);
+  font-size: 12px; font-weight: 800; color: var(--primary); font-variant-numeric: tabular-nums;
+}
+.sp-slot-file-name { min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-slot-file-actions { display: inline-flex; align-items: center; gap: 6px; }
+@keyframes sp-files-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .sp-slot-files { animation: none; }
+  .sp-files-caret, .sp-doc-manage .adm-rowmenu-caret { transition: none; }
+}
+@media (max-width: 720px) {
+  .sp-check-actions { flex-wrap: wrap; }
+  .sp-check.is-open { margin: 0 -8px; padding-left: 8px; padding-right: 8px; }
+  .sp-slot-files { margin-left: 0; }
+  .sp-slot-files > li { grid-template-columns: 26px minmax(0, 1fr); }
+  .sp-slot-file-actions { grid-column: 2; }
+}
 .sp-doc-msg { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; font-size: 13px; font-weight: 600; }
 .sp-doc-msg.is-ok { background: var(--success-bg); color: var(--success-text); }
 .sp-doc-msg.is-err { background: #fef2f2; color: #b91c1c; }
