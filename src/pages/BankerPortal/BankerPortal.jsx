@@ -2,10 +2,10 @@ import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "
 import {
   Search, RefreshCw, AlertCircle, FileText, Eye, Download, Building2, FolderOpen, X,
   GraduationCap, Banknote, FolderInput, KeyRound, EyeOff, CheckCircle, Upload, Archive,
-  UsersRound, LogOut, Menu, Hourglass, ShieldCheck, TriangleAlert, Info, Mail, Phone,
+  UsersRound, LogOut, Menu, Hourglass, ShieldCheck, TriangleAlert, Info, Mail, Phone, ScanSearch,
 } from "lucide-react";
 import { useStudent } from "../../context/StudentContext";
-import { getAllStudentsFromDrive, getStudentFiles, changeOwnPassword, updateLoanStatus, uploadSanctionLetter, downloadFile, downloadAllFiles, buildFolderKey } from "../../utils/driveApi";
+import { getReaderAccess, getAllStudentsFromDrive, getStudentFiles, changeOwnPassword, updateLoanStatus, uploadSanctionLetter, downloadFile, downloadAllFiles, buildFolderKey } from "../../utils/driveApi";
 import ProfileMessages from "../Admin/ProfileMessages";
 import { DOCUMENT_SCHEMA, getTotalRequiredFields, coApplicantFields, countUploadedFields } from "../../context/schemas";
 import DocumentViewer from "../../components/DocumentViewer/DocumentViewer";
@@ -14,6 +14,7 @@ import CountUp from "../../components/CountUp/CountUp";
 import { getBankLogo } from "../../utils/bankOptions";
 import { getApplicationId } from "../../utils/applicationId";
 import LenderKycGate from "./LenderKycGate";
+import BankerReader from "./BankerReader";
 import { fetchLenderProfile } from "../../utils/lenderKyc";
 import NotificationBell from "../../components/Notifications/NotificationBell";
 import { staffNotifications } from "../../utils/notificationsApi";
@@ -323,6 +324,9 @@ export default function BankerPortal() {
   // "checking" → "needed" (fill in KYC first) or "ok" (student files open).
   // The server enforces the same rule; this just shows the right screen.
   const [kycState, setKycState] = useState("checking");
+  // "students" (assigned students) or "reader" (Document Reader trial)
+  const [view, setView] = useState("students");
+  const [readerAccess, setReaderAccess] = useState(null);
   const [groupsError, setGroupsError] = useState("");
   const [previewFile, setPreviewFile] = useState(null);
   const [navOpen, setNavOpen] = useState(false);
@@ -525,6 +529,14 @@ export default function BankerPortal() {
   };
 
   // A notification was chosen: open that application (or the lender's details).
+  // Document Reader: only shown when the Flyurdream team has switched it on.
+  const loadReaderAccess = useCallback(() => {
+    getReaderAccess().then(setReaderAccess).catch(() => setReaderAccess(null));
+  }, []);
+  useEffect(() => { if (kycState === "ok") loadReaderAccess(); }, [kycState, loadReaderAccess]);
+  // If access is switched off while they're on the reader, fall back to students.
+  const shownView = view === "reader" && readerAccess?.enabled ? "reader" : "students";
+
   const [drawerFocus, setDrawerFocus] = useState(null);
   const openNotification = async (link) => {
     setNavOpen(false);
@@ -654,10 +666,19 @@ export default function BankerPortal() {
         <nav className="bk-nav" aria-label="Main">
           <ul>
             <li>
-              <button type="button" className="bk-nav-item is-active" aria-current="page" onClick={() => setNavOpen(false)}>
+              <button type="button" className={`bk-nav-item${shownView === "students" ? " is-active" : ""}`} aria-current={shownView === "students" ? "page" : undefined}
+                onClick={() => { setView("students"); setNavOpen(false); }}>
                 <UsersRound size={19} aria-hidden="true" /> Assigned Students
               </button>
             </li>
+            {readerAccess?.enabled && (
+              <li>
+                <button type="button" className={`bk-nav-item${shownView === "reader" ? " is-active" : ""}`} aria-current={shownView === "reader" ? "page" : undefined}
+                  onClick={() => { setView("reader"); setNavOpen(false); }}>
+                  <ScanSearch size={19} aria-hidden="true" /> Document Reader
+                </button>
+              </li>
+            )}
             <li>
               <button type="button" className="bk-nav-item" onClick={openPasswordModal}>
                 <KeyRound size={19} aria-hidden="true" /> Change Password
@@ -677,6 +698,8 @@ export default function BankerPortal() {
       <main className="bk-main" id="bk-main">
         {kycState === "needed" ? (
           <LenderKycGate onComplete={() => setKycState("ok")} onSignOut={handleSignOut} />
+        ) : shownView === "reader" ? (
+          <BankerReader access={readerAccess} onRead={loadReaderAccess} />
         ) : (<>
         <header className="bk-head">
           <div className="bk-head-text">

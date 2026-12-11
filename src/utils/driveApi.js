@@ -393,6 +393,36 @@ export async function extractDocumentInBackground(docType, files, { password, on
   throw new Error('Reading took too long. Try a clearer copy or fewer pages.');
 }
 
+// ── Document Reader access ───────────────────────────────────────────────────
+// Lenders use the reader as a metered trial; staff use it freely.
+// → { staff?, enabled, plan: 'trial'|'subscribed'|'staff', freeLimit, used, remaining (null = no limit), canRead, docTypes }
+export async function getReaderAccess() {
+  const res = await fetch(`${API_URL}/api/document-reader/access`, { headers: getAuthHeaders() });
+  const data = await res.json().catch(() => ({}));
+  if (!data.success) throw new Error(data.error || 'Could not check Document Reader access');
+  return data.access;
+}
+
+// Superadmin: a lender's reader access and usage (byType, recent reads).
+export async function getLenderReaderAccess(accountId) {
+  const res = await fetch(`${API_URL}/api/document-reader/lenders/${encodeURIComponent(accountId)}/access`, { headers: getAuthHeaders() });
+  const data = await res.json().catch(() => ({}));
+  if (!data.success) throw new Error(data.error || 'Could not load Document Reader access');
+  return data.access;
+}
+
+// Superadmin: change { enabled?, plan?, freeLimit? } for a lender.
+export async function setLenderReaderAccess(accountId, change) {
+  const res = await fetch(`${API_URL}/api/document-reader/lenders/${encodeURIComponent(accountId)}/access`, {
+    method: 'PUT',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!data.success) throw new Error(data.error || 'Could not save Document Reader access');
+  return data.access;
+}
+
 // ── Audit log (superadmin only) ────────────────────────────────────────────────
 // group: 'lender_access' for every lender-access action; search: part of a
 // student's or lender's name; before: the last entry's id, for "Load more".

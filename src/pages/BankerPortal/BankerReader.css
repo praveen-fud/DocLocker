@@ -1,0 +1,79 @@
+/* Lender portal: Document Reader page.
+   DocumentReader and its result views are styled with the admin "Orbit"
+   tokens, which live on .admin-shell in the (lazily loaded) Admin.css. The
+   lender portal doesn't load that, so the tokens and the one button style
+   the reader uses are repeated here, scoped to .bk-reader. */
+.bk-reader {
+  --primary: var(--orbit-sapphire, #2448c9);
+  --primary-hover: var(--orbit-sapphire-dark, #1b379e);
+  --primary-tint: #edf1ff;
+  --primary-tint-strong: #f5f7ff;
+  --bg-surface: #ffffff;
+  --bg-raised: #f7f8fd;
+  --border-dim: #e9ecf5;
+  --border-subtle: #e2e6f1;
+  --success: #16a34a;
+  --success-bg: #e8f6ee;
+  --success-text: #15803d;
+  --warning: #d97706;
+  --warning-bg: #fff4de;
+  --danger: #dc2626;
+  --danger-bg: #fff0f0;
+  --gold: var(--orbit-gold, #f2a623);
+  --gold-text: var(--orbit-gold-deep, #8a5a00);
+  --gold-tint: var(--orbit-gold-tint, #fff4de);
+  --warning-text: var(--gold-text);
+  --iris: var(--orbit-iris, #6a47c2);
+  --iris-tint: var(--orbit-iris-tint, #f1ecfc);
+  --navy: var(--orbit-midnight, #0b1e4a);
+  --dh-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.bk-reader .adm-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 48px; padding: 0 18px; border: 1px solid transparent; border-radius: 12px;
+  font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.bk-reader .adm-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.bk-reader .adm-btn--primary { background: var(--primary); color: #fff; box-shadow: 0 6px 16px rgba(36, 72, 201, 0.24); }
+.bk-reader .adm-btn--primary:hover:not(:disabled) { background: var(--primary-hover); }
+
+/* Plan card: what the lender has left */
+.bkr-plan {
+  display: flex; gap: 16px; align-items: flex-start;
+  padding: 18px 20px; border-radius: 18px;
+  background: linear-gradient(135deg, var(--orbit-midnight, #0b1e4a) 0%, #16307a 100%);
+  color: #fff;
+  box-shadow: 0 14px 34px rgba(11, 30, 74, 0.22);
+}
+.bkr-plan-icon {
+  flex-shrink: 0; width: 44px; height: 44px; border-radius: 14px;
+  display: grid; place-items: center;
+  background: rgba(255, 255, 255, 0.12); color: var(--gold);
+}
+.bkr-plan-text { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.bkr-plan-kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.7); }
+.bkr-plan-line { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.bkr-plan-note { font-size: 12.5px; color: rgba(255, 255, 255, 0.68); }
+.bkr-meter { display: block; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); overflow: hidden; max-width: 420px; }
+.bkr-meter-fill { display: block; height: 100%; border-radius: inherit; background: var(--gold); transition: width 0.5s var(--dh-ease); }
+.bkr-plan.is-low .bkr-meter-fill { background: #f59e0b; }
+.bkr-plan.is-out .bkr-meter-fill { background: #ef4444; }
+
+/* Free reads used up */
+.bkr-out {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 14px 16px; border-radius: 14px;
+  background: var(--gold-tint); border: 1px solid #f5d79a; color: var(--gold-text);
+}
+.bkr-out strong { display: block; color: var(--navy); font-size: 14.5px; }
+.bkr-out p { margin: 2px 0 0; font-size: 13.5px; color: #6b5a2e; }
+
+@media (max-width: 640px) {
+  .bkr-plan { padding: 16px; gap: 12px; }
+  .bkr-plan-line { font-size: 16px; }
+}

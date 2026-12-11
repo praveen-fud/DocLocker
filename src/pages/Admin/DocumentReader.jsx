@@ -494,8 +494,12 @@ function FileRow({ file, onRemove }) {
   );
 }
 
-export default function DocumentReader() {
-  const [docType, setDocType] = useState("certificate");
+// allowedTypes: limit the tiles (lenders don't get 10th / 12th); null = all.
+// onRead: called after every attempt, so a metered caller can refresh usage.
+// disabled: show the tool but don't allow a new read (e.g. free reads used up).
+export default function DocumentReader({ allowedTypes = null, onRead, disabled = false } = {}) {
+  const types = allowedTypes ? DOC_TYPES.filter((t) => allowedTypes.includes(t.id)) : DOC_TYPES;
+  const [docType, setDocType] = useState(() => (types.some((t) => t.id === "certificate") ? "certificate" : types[0]?.id));
   const [files, setFiles] = useState([]);
   const [consent, setConsent] = useState(false);
   // A locked bank statement's PDF password: sent with the read, never kept.
@@ -510,7 +514,7 @@ export default function DocumentReader() {
   const [copied, setCopied] = useState(false);
   const inputRef = useRef(null);
 
-  const activeType = DOC_TYPES.find((t) => t.id === docType) || DOC_TYPES[0];
+  const activeType = types.find((t) => t.id === docType) || types[0];
 
   useEffect(() => {
     if (!loading) return undefined;
@@ -567,6 +571,7 @@ export default function DocumentReader() {
       setError(e.message || "Extraction failed. Please try again.");
     } finally {
       setLoading(false);
+      onRead?.();
     }
   };
 
@@ -617,7 +622,7 @@ export default function DocumentReader() {
           </div>
         </header>
         <div className="docr-type-grid">
-          {DOC_TYPES.map((t) => (
+          {types.map((t) => (
             <DocTypeTile key={t.id} type={t} active={t.id === docType} onSelect={() => selectType(t.id)} />
           ))}
         </div>
@@ -695,7 +700,7 @@ export default function DocumentReader() {
             </div>
           )}
 
-          <button type="button" className="adm-btn adm-btn--primary docr-extract-btn" onClick={handleExtract} disabled={loading || files.length === 0}>
+          <button type="button" className="adm-btn adm-btn--primary docr-extract-btn" onClick={handleExtract} disabled={loading || disabled || files.length === 0}>
             {loading ? <><RefreshCw size={15} className="spin" /> Reading… {elapsed}s</> : <><ScanSearch size={16} /> Read {activeType.label}</>}
           </button>
           <p className="docr-timing-note"><Timer size={12} /> {activeType.timing || "Usually 3–15 seconds per document"}</p>

@@ -13,6 +13,7 @@ import {
 } from "../../utils/lenderKyc";
 import { getAuditLog } from "../../utils/driveApi";
 import { STATUS, initials, pct } from "../../utils/lenderStats";
+import LenderReaderAccess from "./LenderReaderAccess";
 import "./LenderProfile.css";
 
 const LenderNetworkMap = lazy(() => import("./LenderNetworkMap"));
@@ -144,7 +145,7 @@ const Row = ({ label, children }) => (
 );
 
 export default function LenderProfile({
-  banker, stats, students, compactInr, renderStatus, actionLabel, onBack, onEdit, onShare, onOpenStudent,
+  banker, stats, students, compactInr, renderStatus, actionLabel, onBack, onEdit, onShare, onOpenStudent, canManageReader = false,
 }) {
   const [fresh, setFresh] = useState(null);
   const [activity, setActivity] = useState(null);
@@ -261,6 +262,9 @@ export default function LenderProfile({
               </>
             )}
           </section>
+
+          {/* ── Document Reader trial (Flyurdream superadmin only) ── */}
+          {canManageReader && <LenderReaderAccess bankerId={banker.id} />}
 
           <div className="lpf-two">
             {/* ── KYC checklist ── */}

@@ -4444,6 +4444,7 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
           onEdit={openEdit}
           onShare={shareWith}
           onOpenStudent={(st) => onOpenStudent?.(st)}
+          canManageReader={adminRole === "superadmin"}
         />
       )}
 
