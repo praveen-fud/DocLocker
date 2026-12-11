@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import {
   Plus, Search, X, RefreshCw, AlertCircle, AlertTriangle, MoreVertical, Pencil, KeyRound, Ban,
   CheckCircle, Trash2, Eye, EyeOff, Wand2, Copy, Check, Building2, Link2, Users, Landmark, ShieldCheck, UserRound,
-  ImagePlus,
+  ImagePlus, Clock,
 } from "lucide-react";
 import { BANK_OPTIONS } from "../../utils/bankOptions";
 import { callAPI, uploadAPI, ROLE_LABELS, passwordProblem, generatePassword } from "../../utils/adminApi";
@@ -35,6 +35,19 @@ function timeAgo(ts) {
   if (h < 24) return `${h}h ago`;
   const d = Math.round(h / 24);
   return d < 30 ? `${d}d ago` : new Date(ts).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+// A name that is really an email reads as a name: "rakhi.thakur@x.com" -> "Rakhi Thakur"
+function readable(name = "") {
+  if (!name.includes("@")) return name;
+  return name.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || name;
+}
+
+// Last sign-in in words, with a tone: today (green), this week, older, never
+function signInState(ts, now) {
+  if (!ts) return { label: "Never", tone: "never" };
+  const age = now - new Date(ts).getTime();
+  return { label: timeAgo(ts), tone: age < 86400000 ? "today" : age < 7 * 86400000 ? "week" : "old" };
 }
 
 function signupLink(slug) {
@@ -170,7 +183,10 @@ export function TeamSection({ adminRole, adminId, onTeamChanged }) {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [companyFilter, setCompanyFilter] = useState("all");
-  const [onlyNoEmail, setOnlyNoEmail] = useState(false);
+  // all | recent | never | disabled | noEmail
+  const [quick, setQuick] = useState("all");
+  // When the list was loaded; "this week" and "today" are measured from it
+  const [now, setNow] = useState(0);
   const [editing, setEditing] = useState(null); // account | "new"
   const [resetting, setResetting] = useState(null);
   const [removing, setRemoving] = useState(null);
@@ -183,6 +199,7 @@ export function TeamSection({ adminRole, adminId, onTeamChanged }) {
       callAPI("GET", "/api/admins"),
       isSuper ? callAPI("GET", "/api/companies") : Promise.resolve(null),
     ]);
+    setNow(Date.now());
     if (a.success) setAccounts(a.admins || []); else setError(a.error || "Could not load the team.");
     if (c?.success) setCompanies(c.companies || []);
     setLoading(false);
@@ -202,20 +219,49 @@ export function TeamSection({ adminRole, adminId, onTeamChanged }) {
 
   const noEmail = accounts.filter((a) => !a.email);
   const q = query.trim().toLowerCase();
-  const visible = accounts.filter((a) =>
-    (roleFilter === "all" || a.role === roleFilter) &&
+  const WEEK = 7 * 86400000;
+  const recent = (a) => a.lastLoginAt && now - new Date(a.lastLoginAt).getTime() < WEEK;
+  const QUICK = {
+    all: () => true,
+    recent,
+    never: (a) => !a.lastLoginAt && a.status === "active",
+    disabled: (a) => a.status !== "active",
+    noEmail: (a) => !a.email,
+  };
+  const base = accounts.filter((a) =>
     (companyFilter === "all" || a.company.id === companyFilter) &&
-    (!onlyNoEmail || !a.email) &&
     (!q || `${a.name} ${a.email} ${a.bank} ${a.company.name}`.toLowerCase().includes(q)),
   );
+  const visible = base.filter((a) => (roleFilter === "all" || a.role === roleFilter) && QUICK[quick](a));
   const counts = useMemo(() => {
     const c = { all: accounts.length };
     for (const r of ROLE_ORDER) c[r] = accounts.filter((a) => a.role === r).length;
     return c;
   }, [accounts]);
+  const tiles = [
+    { id: "all", label: "Team members", value: base.length, icon: Users, tone: "blue" },
+    { id: "recent", label: "Signed in this week", value: base.filter(recent).length, icon: CheckCircle, tone: "green" },
+    { id: "never", label: "Never signed in", value: base.filter(QUICK.never).length, icon: Clock, tone: "gold" },
+    { id: "disabled", label: "Sign-in disabled", value: base.filter(QUICK.disabled).length, icon: Ban, tone: "slate" },
+  ];
+  // Grouped by role (newest sign-in first) so 16 lenders don't bury the staff
+  const groups = ROLE_ORDER
+    .map((r) => ({ role: r, people: visible.filter((a) => a.role === r).sort((x, y) => (y.lastLoginAt || "").localeCompare(x.lastLoginAt || "") || readable(x.name).localeCompare(readable(y.name))) }))
+    .filter((g) => g.people.length);
+  const filtered = Boolean(q || roleFilter !== "all" || quick !== "all" || companyFilter !== "all");
+  const clearFilters = () => { setQuery(""); setRoleFilter("all"); setQuick("all"); setCompanyFilter("all"); };
 
   return (
     <div className="tm-page animate-fade-in">
+      <div className="tm-tiles" role="group" aria-label="Quick filters">
+        {tiles.map(({ id, label, value, icon: Icon, tone }) => (
+          <button key={id} type="button" aria-pressed={quick === id} className={`tm-tile is-${tone}${quick === id ? " is-on" : ""}`} onClick={() => setQuick(id)}>
+            <span className="tm-tile-icon" aria-hidden="true"><Icon size={17} /></span>
+            <span className="tm-tile-text"><strong>{value}</strong><small>{label}</small></span>
+          </button>
+        ))}
+      </div>
+
       <div className="tm-toolbar">
         <div className="tm-seg" role="group" aria-label="Filter by role">
           {["all", ...ROLE_ORDER].filter((r) => r !== "superadmin" || isSuper).map((r) => (
@@ -228,7 +274,7 @@ export function TeamSection({ adminRole, adminId, onTeamChanged }) {
           <label className="tm-search">
             <span className="sr-only">Search team</span>
             <Search size={16} aria-hidden="true" />
-            <input type="search" placeholder="Search name or email…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input type="search" placeholder="Search name, email, lender…" value={query} onChange={(e) => setQuery(e.target.value)} />
           </label>
           {isSuper && companies.length > 1 && (
             <select className="tm-input tm-select" aria-label="Company" value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)}>
@@ -246,8 +292,8 @@ export function TeamSection({ adminRole, adminId, onTeamChanged }) {
         <div className="tm-banner" role="status">
           <AlertTriangle size={18} />
           <p><strong>{noEmail.length} account{noEmail.length === 1 ? "" : "s"} can’t sign in yet.</strong> Sign-in is by email now — add an email to each.</p>
-          <button type="button" className="tm-btn tm-btn--sm" aria-pressed={onlyNoEmail} onClick={() => setOnlyNoEmail((v) => !v)}>
-            {onlyNoEmail ? "Show everyone" : "Show them"}
+          <button type="button" className="tm-btn tm-btn--sm" aria-pressed={quick === "noEmail"} onClick={() => setQuick((v) => (v === "noEmail" ? "all" : "noEmail"))}>
+            {quick === "noEmail" ? "Show everyone" : "Show them"}
           </button>
         </div>
       )}
@@ -257,7 +303,11 @@ export function TeamSection({ adminRole, adminId, onTeamChanged }) {
       {loading ? (
         <div className="tm-state"><div className="loading-dots"><span /><span /><span /></div></div>
       ) : visible.length === 0 ? (
-        <div className="tm-state"><Users size={26} /><p>{q || roleFilter !== "all" || onlyNoEmail ? "No one matches these filters." : "No team members yet."}</p></div>
+        <div className="tm-state">
+          <Users size={26} />
+          <p>{filtered ? "No one matches these filters." : "No team members yet."}</p>
+          {filtered && <button type="button" className="tm-btn tm-btn--sm" onClick={clearFilters}>Clear filters</button>}
+        </div>
       ) : (
         <div className="tm-table" role="table" aria-label="Team">
           <div className={`tm-row tm-row--head${isSuper ? " tm-row--company" : ""}`} role="row">
@@ -268,37 +318,46 @@ export function TeamSection({ adminRole, adminId, onTeamChanged }) {
             <span role="columnheader">Last sign-in</span>
             <span role="columnheader" className="sr-only">Actions</span>
           </div>
-          {visible.map((a) => {
-            const self = a.id === adminId;
-            return (
-              <div key={a.id} role="row" className={`tm-row${isSuper ? " tm-row--company" : ""}${a.status !== "active" ? " is-disabled" : ""}`}>
-                <span role="cell" className="tm-person">
-                  <span className={`tm-avatar tm-avatar--${a.role}`} aria-hidden="true">{initials(a.name)}</span>
-                  <span className="tm-person-text">
-                    <span className="tm-person-name">{a.name}{self && <em className="tm-you">You</em>}</span>
-                    {a.email
-                      ? <span className="tm-person-sub">{a.email}</span>
-                      : <span className="tm-person-sub is-warn"><AlertTriangle size={12} /> No email — can’t sign in</span>}
-                  </span>
-                </span>
-                <span role="cell"><span className={`tm-role tm-role--${a.role}`}>{ROLE_LABELS[a.role]}</span>{a.bank && <span className="tm-bank">{a.bank}</span>}</span>
-                {isSuper && <span role="cell" className="tm-company-cell">{a.company.name}</span>}
-                <span role="cell">
-                  <span className={`tm-status tm-status--${a.status}`}>{a.status === "active" ? "Active" : "Disabled"}</span>
-                </span>
-                <span role="cell" className="tm-muted">{timeAgo(a.lastLoginAt)}</span>
-                <span role="cell" className="tm-actions">
-                  <RowMenu items={[
-                    { label: a.email ? "Edit" : "Add email", icon: Pencil, onSelect: () => setEditing(a) },
-                    !self && { label: "Reset password", icon: KeyRound, onSelect: () => setResetting(a) },
-                    !self && a.status === "active" && { label: "Disable sign-in", icon: Ban, onSelect: () => setStatus(a, "disabled") },
-                    !self && a.status !== "active" && { label: "Enable sign-in", icon: CheckCircle, onSelect: () => setStatus(a, "active") },
-                    !self && { label: "Remove", icon: Trash2, danger: true, onSelect: () => setRemoving(a) },
-                  ]} />
-                </span>
+          {groups.map((g) => (
+            <div key={g.role} role="rowgroup" className="tm-group">
+              <div role="row" className="tm-group-head">
+                <span role="cell"><span className={`tm-group-dot tm-avatar--${g.role}`} aria-hidden="true" />{ROLE_PLURALS[g.role]} <b>{g.people.length}</b></span>
               </div>
-            );
-          })}
+              {g.people.map((a) => {
+                const self = a.id === adminId;
+                const shown = readable(a.name);
+                const login = signInState(a.lastLoginAt, now);
+                return (
+                  <div key={a.id} role="row" className={`tm-row${isSuper ? " tm-row--company" : ""}${a.status !== "active" ? " is-disabled" : ""}`}>
+                    <span role="cell" className="tm-person">
+                      <span className={`tm-avatar tm-avatar--${a.role}`} aria-hidden="true">{initials(shown)}</span>
+                      <span className="tm-person-text">
+                        <span className="tm-person-name">{shown}{self && <em className="tm-you">You</em>}</span>
+                        {a.email
+                          ? <span className="tm-person-sub" title={a.email}>{a.email}</span>
+                          : <span className="tm-person-sub is-warn"><AlertTriangle size={12} /> No email — can’t sign in</span>}
+                      </span>
+                    </span>
+                    <span role="cell" className="tm-role-cell"><span className={`tm-role tm-role--${a.role}`}>{ROLE_LABELS[a.role]}</span>{a.bank && <span className="tm-bank" title={a.bank}>{a.bank}</span>}</span>
+                    {isSuper && <span role="cell" className="tm-company-cell"><CompanyLogo company={a.company} size="xs" /><span>{a.company.name}</span></span>}
+                    <span role="cell">
+                      <span className={`tm-status tm-status--${a.status}`}>{a.status === "active" ? "Active" : "Disabled"}</span>
+                    </span>
+                    <span role="cell" className={`tm-login is-${login.tone}`} title={a.lastLoginAt ? new Date(a.lastLoginAt).toLocaleString("en-IN") : "Has not signed in yet"}>{login.label}</span>
+                    <span role="cell" className="tm-actions">
+                      <RowMenu items={[
+                        { label: a.email ? "Edit" : "Add email", icon: Pencil, onSelect: () => setEditing(a) },
+                        !self && { label: "Reset password", icon: KeyRound, onSelect: () => setResetting(a) },
+                        !self && a.status === "active" && { label: "Disable sign-in", icon: Ban, onSelect: () => setStatus(a, "disabled") },
+                        !self && a.status !== "active" && { label: "Enable sign-in", icon: CheckCircle, onSelect: () => setStatus(a, "active") },
+                        !self && { label: "Remove", icon: Trash2, danger: true, onSelect: () => setRemoving(a) },
+                      ]} />
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
       )}
 

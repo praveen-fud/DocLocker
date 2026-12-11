@@ -15,6 +15,18 @@ const statusOf = (s) => {
   return "pending";
 };
 export const pct = (n, d) => (d ? Math.round((n / d) * 100) : null);
+// A readable name for an officer: their contact name, else the part of their
+// login email before the @ ("rakhi.thakur@x.com" -> "Rakhi Thakur").
+export function officerName(b = {}) {
+  const contact = b.profile?.contactName?.trim();
+  if (contact) return contact;
+  const n = b.name || "";
+  if (!n.includes("@")) return n;
+  return n.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || n;
+}
+export const officerPlace = (p = {}) => [p.branchName, p.city].filter(Boolean).join(", ");
+// "done" | "rejected" (a KYC document was sent back) | "missing"
+export const kycState = (b = {}) => (b.kyc?.rejected ? "rejected" : b.kyc?.complete ? "done" : "missing");
 export const initials = (n = "") => n.split(/[\s.@_]+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
 
 // Everything the two views show, worked out once.

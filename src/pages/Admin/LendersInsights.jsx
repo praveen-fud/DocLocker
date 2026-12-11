@@ -7,11 +7,11 @@
 // number depends on colour alone.
 import { lazy, Suspense, useState } from "react";
 import {
-  AlertTriangle, BadgeCheck, Building2, CheckCircle, Eye, FileCheck2, Hourglass, Landmark, Mail, MapPin,
+  AlertTriangle, BadgeCheck, Building2, CheckCircle, ChevronRight, FileCheck2, Hourglass, MapPin,
   Pencil, Phone, Search, Send, ShieldAlert, ShieldCheck, TrendingUp, Users,
 } from "lucide-react";
 import { getBankLogo } from "../../utils/bankOptions";
-import { STATUS, pct, initials } from "../../utils/lenderStats";
+import { STATUS, pct, initials, kycState, officerName, officerPlace } from "../../utils/lenderStats";
 import "./LendersInsights.css";
 
 const LenderNetworkMap = lazy(() => import("./LenderNetworkMap"));
@@ -148,7 +148,7 @@ export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequ
                 {kycMissing.slice(0, 7).map((b) => (
                   <li key={b.id}>
                     <img src={getBankLogo(b.bank)} alt="" className="li-logo li-logo--sm" />
-                    <button type="button" className="li-name-btn" onClick={() => onView(b)}><strong>{b.profile?.contactName || b.name}</strong><small>{(b.kyc?.missing || []).join(" + ") || "details"}</small></button>
+                    <button type="button" className="li-name-btn" onClick={() => onView(b)}><strong>{officerName(b)}</strong><small>{(b.kyc?.missing || []).join(" + ") || "details"}</small></button>
                     <button type="button" className="li-icon-btn" onClick={() => onEdit(b)} aria-label={`Complete KYC for ${b.name}`}><Pencil size={14} /></button>
                   </li>
                 ))}
@@ -196,7 +196,7 @@ export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequ
                 <tbody>
                   {topOfficers.map((o) => (
                     <tr key={o.b.id}>
-                      <td><button type="button" className="li-who li-name-btn" onClick={() => onView(o.b)}><img src={getBankLogo(o.b.bank)} alt="" className="li-logo li-logo--sm" /><span><strong>{o.b.profile?.contactName || o.b.name}</strong><small>{o.b.bank}</small></span></button></td>
+                      <td><button type="button" className="li-who li-name-btn" onClick={() => onView(o.b)}><img src={getBankLogo(o.b.bank)} alt="" className="li-logo li-logo--sm" /><span><strong>{officerName(o.b)}</strong><small>{o.b.bank}</small></span></button></td>
                       <td>{[o.b.profile?.branchName, o.b.profile?.city].filter(Boolean).join(", ") || "—"}</td>
                       <td className="is-num">{o.files}</td><td className="is-num">{o.inprocess}</td><td className="is-num">{o.sanctioned}</td><td className="is-num">{compactInr(o.value)}</td>
                     </tr>
@@ -211,86 +211,153 @@ export function LendersOverview({ bankers, stats, compactInr, onEdit, onOpenRequ
   );
 }
 
+
+const KYC_PILL = {
+  done: { label: "KYC done", icon: ShieldCheck },
+  missing: { label: "KYC needed", icon: AlertTriangle },
+  rejected: { label: "Re-upload needed", icon: AlertTriangle },
+};
+export function KycPill({ banker, size = "sm" }) {
+  const state = kycState(banker);
+  const { label, icon: Icon } = KYC_PILL[state];
+  const missing = banker.kyc?.missing || [];
+  return (
+    <span className={`ld-kyc is-${state} is-${size}`} title={state === "missing" && missing.length ? `Still needed: ${missing.join(", ")}` : undefined}>
+      <Icon size={size === "sm" ? 12 : 14} aria-hidden="true" /> {label}
+    </span>
+  );
+}
+
+// A small stacked bar of one officer's files by loan status.
+function MiniBar({ o }) {
+  if (!o.files) return <span className="ld-muted">No files yet</span>;
+  const label = STATUS.filter((st) => o[st.key]).map((st) => `${o[st.key]} ${st.label.toLowerCase()}`).join(", ");
+  return (
+    <span className="ld-files" title={label}>
+      <strong>{o.files}</strong>
+      <span className="ld-minibar" role="img" aria-label={`${o.files} files: ${label}`}>
+        {STATUS.map((st) => o[st.key] > 0 && <i key={st.key} style={{ flexGrow: o[st.key], background: st.color }} />)}
+      </span>
+    </span>
+  );
+}
+
+const TONES = 6;
+const toneOf = (s = "") => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES;
+
+const KYC_FILTERS = [["", "All"], ["done", "KYC done"], ["missing", "KYC needed"], ["rejected", "Re-upload needed"]];
+
 export function LendersDirectory({ bankers, stats, compactInr, onEdit, onShare, onView }) {
   const [q, setQ] = useState("");
   const [bank, setBank] = useState("");
   const [city, setCity] = useState("");
   const [kyc, setKyc] = useState("");
-  const banks = [...new Set(bankers.map((b) => b.bank || "No lender set"))].sort();
+  const bankOf = (b) => b.bank || "No lender set";
+  const banks = [...new Set(bankers.map(bankOf))].sort();
   const cities = stats.cities.map(([c]) => c);
   const needle = q.trim().toLowerCase();
-  const list = bankers.filter((b) => {
+  // Search, lender and city narrow the list; the KYC chips count within that.
+  const base = bankers.filter((b) => {
     const p = b.profile || {};
-    if (bank && (b.bank || "No lender set") !== bank) return false;
+    if (bank && bankOf(b) !== bank) return false;
     if (city && p.city !== city) return false;
-    if (kyc === "done" && !b.kyc?.complete) return false;
-    if (kyc === "missing" && b.kyc?.complete) return false;
-    if (kyc === "rejected" && !b.kyc?.rejected) return false;
     if (!needle) return true;
-    return [b.name, b.email, b.bank, p.contactName, p.designation, p.branchName, p.city, p.lenderCode, p.mobile]
+    return [officerName(b), b.name, b.email, b.bank, p.designation, p.branchName, p.city, p.lenderCode, p.mobile]
       .filter(Boolean).join(" ").toLowerCase().includes(needle);
   });
+  const counts = { "": base.length, done: 0, missing: 0, rejected: 0 };
+  for (const b of base) counts[kycState(b)] += 1;
+  const list = kyc ? base.filter((b) => kycState(b) === kyc) : base;
+  const of = (b) => stats.officer.get(b.name) || { files: 0, value: 0, sanctioned: 0 };
+
+  // Lenders in the overview's order (most files first), officers by files then name
+  const groups = stats.lenders
+    .map((l) => ({
+      lender: l,
+      officers: list.filter((b) => bankOf(b) === l.bank)
+        .sort((a, b) => of(b).files - of(a).files || officerName(a).localeCompare(officerName(b))),
+    }))
+    .filter((g) => g.officers.length);
+  const filtered = Boolean(needle || bank || city || kyc);
+  const clear = () => { setQ(""); setBank(""); setCity(""); setKyc(""); };
 
   return (
-    <div className="li">
-      <div className="li-filters">
-        <label className="li-search"><Search size={15} aria-hidden="true" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, branch, city, code, phone" aria-label="Search officers" /></label>
+    <div className="li ld">
+      <div className="ld-toolbar">
+        <label className="li-search"><Search size={15} aria-hidden="true" /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, email, branch, city or phone" aria-label="Search loan officers" /></label>
         <select value={bank} onChange={(e) => setBank(e.target.value)} aria-label="Lender"><option value="">All lenders</option>{banks.map((b) => <option key={b}>{b}</option>)}</select>
         <select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City"><option value="">All cities</option>{cities.map((c) => <option key={c}>{c}</option>)}</select>
-        <select value={kyc} onChange={(e) => setKyc(e.target.value)} aria-label="KYC"><option value="">Any KYC status</option><option value="done">KYC complete</option><option value="missing">KYC incomplete</option><option value="rejected">Re-upload needed</option></select>
-        <span className="li-count">{list.length} of {bankers.length}</span>
+      </div>
+      <div className="ld-chips" role="group" aria-label="KYC status">
+        {KYC_FILTERS.map(([key, label]) => (
+          <button key={key || "all"} type="button" className={`ld-chip${kyc === key ? " is-on" : ""}${key ? ` is-${key}` : ""}`} aria-pressed={kyc === key} onClick={() => setKyc(key)}>
+            {label} <b>{counts[key]}</b>
+          </button>
+        ))}
+        <ul className="ld-legend" aria-label="File bar colours">
+          {STATUS.map((st) => <li key={st.key}><i style={{ background: st.color }} />{st.label}</li>)}
+        </ul>
+        <span className="ld-count">
+          {list.length} of {bankers.length} officers
+          {filtered && <button type="button" className="li-link" onClick={clear}>Clear filters</button>}
+        </span>
       </div>
 
-      {list.length === 0 ? <p className="li-empty li-card">No officers match these filters.</p> : (
-        <div className="li-cards">
-          {list.map((b) => {
-            const p = b.profile || {};
-            const o = stats.officer.get(b.name) || {};
-            const types = p.products?.types || [];
-            return (
-              <article key={b.id} className="li-officer">
-                <header className="li-officer-head">
-                  <span className="li-avatar" aria-hidden="true">{initials(p.contactName || b.name)}</span>
-                  <span className="li-officer-id">
-                    <button type="button" className="li-name-btn li-name-btn--title" onClick={() => onView(b)}>{p.contactName || b.name}</button>
-                    <small>{p.designation || "Designation not added"}</small>
-                  </span>
-                  <span className={`li-kyc ${b.kyc?.complete ? "is-ok" : "is-missing"}`}>
-                    {b.kyc?.complete ? <><ShieldCheck size={12} aria-hidden="true" /> KYC</> : b.kyc?.rejected ? <><AlertTriangle size={12} aria-hidden="true" /> Re-upload needed</> : <><AlertTriangle size={12} aria-hidden="true" /> KYC incomplete</>}
-                  </span>
-                </header>
-                <div className="li-officer-bank">
-                  <img src={getBankLogo(b.bank)} alt="" className="li-logo li-logo--sm" />
-                  <span>{b.bank || "No lender set"}{p.lenderCode && <em> · {p.lenderCode}</em>}</span>
-                </div>
-                <ul className="li-contact">
-                  <li><MapPin size={13} aria-hidden="true" />{[p.branchName, p.city, p.pincode].filter(Boolean).join(", ") || "Branch not added"}
-                    {p.latitude != null && <a href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`} target="_blank" rel="noopener noreferrer">Map</a>}</li>
-                  <li><Phone size={13} aria-hidden="true" />{p.mobile ? <a href={`tel:+91${p.mobile}`}>{p.mobile}</a> : "No mobile"}{p.landline && <> · <a href={`tel:${p.landline.replace(/[^\d+]/g, "")}`}>{p.landline}</a></>}</li>
-                  <li><Mail size={13} aria-hidden="true" />{b.email ? <a href={`mailto:${b.email}`}>{b.email}</a> : "No email"}</li>
-                </ul>
-                {(types.length > 0 || p.products?.countries) && (
-                  <div className="li-chips">
-                    {types.map((t) => <span key={t} className="li-chip">{t === "secured" ? "Secured" : "Unsecured"}</span>)}
-                    {p.products?.countries && <span className="li-chip is-muted">{p.products.countries}</span>}
-                  </div>
-                )}
-                {p.notes && <p className="li-notes">{p.notes}</p>}
-                <dl className="li-officer-stats">
-                  <div><dt>Files</dt><dd>{o.files || 0}</dd></div>
-                  <div><dt>In process</dt><dd>{o.inprocess || 0}</dd></div>
-                  <div><dt>Sanctioned</dt><dd>{o.sanctioned || 0}</dd></div>
-                  <div><dt>Value</dt><dd>{compactInr(o.value || 0)}</dd></div>
-                </dl>
-                <footer className="li-officer-actions">
-                  <button type="button" className="li-btn" onClick={() => onShare(b)}><Send size={14} /> Share files</button>
-                  <button type="button" className="li-btn is-quiet" onClick={() => onView(b)}><Eye size={14} /> View profile</button>
-                  <button type="button" className="li-btn is-quiet" onClick={() => onEdit(b)}><Pencil size={14} /> Edit</button>
-                  {b.documents?.length > 0 && <span className="li-docs"><Landmark size={13} aria-hidden="true" /> {b.documents.length} doc{b.documents.length === 1 ? "" : "s"}</span>}
-                </footer>
-              </article>
-            );
-          })}
+      {groups.length === 0 ? (
+        <div className="li-card ld-empty">
+          <Search size={22} aria-hidden="true" />
+          <p>No loan officers match these filters.</p>
+          {filtered && <button type="button" className="ld-btn" onClick={clear}>Clear filters</button>}
+        </div>
+      ) : (
+        <div className="li-card ld-list">
+          <div className="ld-cols" aria-hidden="true">
+            <span>Officer</span><span>Branch</span><span>KYC</span><span>Student files</span><span className="is-num">Sanctioned</span><span />
+          </div>
+          {groups.map(({ lender, officers }) => (
+            <section key={lender.bank} className="ld-group" aria-label={lender.bank}>
+              <header className="ld-group-head">
+                <img src={getBankLogo(lender.bank)} alt="" className="li-logo" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+                <h3>{lender.bank}</h3>
+                <span className="ld-group-meta">
+                  {lender.officers.length} officer{lender.officers.length === 1 ? "" : "s"}
+                  <i aria-hidden="true" />{lender.files} file{lender.files === 1 ? "" : "s"}
+                  {lender.sanctioned > 0 && <><i aria-hidden="true" /><span className="is-good">{lender.sanctioned} sanctioned</span></>}
+                </span>
+              </header>
+              <ul className="ld-rows">
+                {officers.map((b) => {
+                  const p = b.profile || {};
+                  const o = of(b);
+                  const name = officerName(b);
+                  const place = officerPlace(p);
+                  return (
+                    <li key={b.id} className="ld-row">
+                      <div className="ld-who">
+                        <span className={`ld-avatar tone-${toneOf(name)}`} aria-hidden="true">{initials(name)}</span>
+                        <span className="ld-who-text">
+                          <button type="button" className="ld-name" onClick={() => onView(b)}>{name}</button>
+                          <small title={b.email}>{p.designation ? <><span className="ld-role">{p.designation}</span> · </> : null}{b.email}</small>
+                        </span>
+                      </div>
+                      <div className="ld-place">
+                        {place ? <span><MapPin size={13} aria-hidden="true" />{place}</span> : <span className="ld-muted">Branch not added</span>}
+                        {p.mobile && <a href={`tel:+91${p.mobile}`}><Phone size={12} aria-hidden="true" />{p.mobile}</a>}
+                      </div>
+                      <div className="ld-cell-kyc"><KycPill banker={b} /></div>
+                      <div className="ld-cell-files"><MiniBar o={o} /></div>
+                      <div className="ld-value">{o.value ? compactInr(o.value) : <span className="ld-muted">—</span>}</div>
+                      <div className="ld-actions">
+                        <button type="button" className="ld-btn" onClick={() => onShare(b)}><Send size={14} aria-hidden="true" /> Share files</button>
+                        <button type="button" className="ld-icon" onClick={() => onEdit(b)} aria-label={`Edit ${name}`} title="Edit details"><Pencil size={15} /></button>
+                        <button type="button" className="ld-icon is-open" onClick={() => onView(b)} aria-label={`Open ${name}’s profile`} title="Open profile"><ChevronRight size={17} /></button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
         </div>
       )}
     </div>

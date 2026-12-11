@@ -88,7 +88,7 @@ import { emptyProfile, profileProblem, fetchLenderProfile, saveLenderProfile, up
 import { LenderKycFields, LenderDocuments } from "./LenderKyc";
 import { LendersOverview, LendersDirectory } from "./LendersInsights";
 import LenderProfile from "./LenderProfile";
-import { useLenderStats } from "../../utils/lenderStats";
+import { useLenderStats, officerName } from "../../utils/lenderStats";
 import { priorBanksOf } from "../../utils/previousLenders";
 import { assessLoanChance } from "../../utils/loanChance";
 import { LoanChanceCard, PriorLendersCard } from "./StudentOverview";
@@ -112,6 +112,7 @@ import EmailDocumentsDialog, { EmailJobsToasts } from "./EmailDocuments";
 import { listedFor } from "../../utils/consultancyMatch";
 // After the section stylesheets: every page's cards as frosted glass
 import "./Surfaces.css";
+import "./AuditLog.css";
 import { callAPI, isAdminLevel, ROLE_LABELS, passwordProblem } from "../../utils/adminApi";
 import { companyLogoSrc } from "../../utils/company";
 import { buildIdentityReport } from "../../utils/identityCheck";
@@ -4434,6 +4435,7 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
 
       {officersTab && profileBanker && (
         <LenderProfile
+          key={profileBanker.id}
           banker={profileBanker}
           stats={lenderStats}
           students={students}
@@ -4586,7 +4588,7 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
                               <span className={`bl-avatar avatar-${getAvatarVariant(b.name)}`} aria-hidden="true">{getInitials(b.name)}</span>
                               <span className="bl-officer-text">
                                 <span className="bl-officer-name">
-                                  {b.profile?.contactName || b.name}
+                                  {officerName(b)}
                                   <span className={`bl-kyc-badge ${b.kyc?.complete ? "is-ok" : "is-missing"}`}>{b.kyc?.complete ? "KYC" : "KYC incomplete"}</span>
                                 </span>
                                 <span className="bl-officer-bank">
@@ -4619,7 +4621,7 @@ function BankerAccessSection({ students, onAccessChanged, onBankersChanged, admi
                       </span>
                       <div className="bl-hero-text">
                         <p className="bl-hero-bank">{selectedBanker.bank || "No lender set"}</p>
-                        <h2 className="bl-hero-name">{selectedBanker.name}</h2>
+                        <h2 className="bl-hero-name">{officerName(selectedBanker)}</h2>
                         <p className="bl-hero-meta">
                           {selectedBanker.email && <span><Mail size={13} aria-hidden="true" /> {selectedBanker.email}</span>}
                           {selectedBanker.createdAt && (
@@ -5914,11 +5916,41 @@ function LiveActivityFeed({ onViewAll, students, bankers, onOpenStudent }) {
 // had granted that access, so "access disappeared" always has an answer.
 const AUDIT_VIEWS = [
   { id: "all", label: "Everything" },
+  { id: "sign_in", label: "Sign-ins", query: { group: "sign_in" } },
+  { id: "students", label: "Students & loans", query: { group: "students" } },
+  { id: "documents", label: "Documents", query: { group: "documents" } },
   { id: "lender", label: "Lender access", query: { group: "lender_access" } },
+  { id: "accounts", label: "Accounts & settings", query: { group: "accounts" } },
   { id: "removed", label: "Access removed", query: { action: "banker_access.revoke" } },
 ];
 const AUDIT_PAGE = 100;
 const shortWhen = (ts) => new Date(ts).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const clockTime = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+function dayLabel(ts) {
+  const d = new Date(ts);
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(new Date()) - start(d)) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: diff > 300 ? "numeric" : undefined });
+}
+// Icon and colour by what the entry is about; failures and removals are red.
+const AUDIT_KIND = {
+  auth: [LogIn, "blue"], applicant: [KeyRound, "blue"], admin: [Shield, "violet"], company: [Building2, "violet"],
+  consultancy: [Handshake, "violet"], lender: [Landmark, "teal"], banker_access: [Landmark, "teal"],
+  student: [UserRound, "rose"], loan_status: [Banknote, "orange"], sanction_letter: [FileCheck2, "green"],
+  summary: [FileText, "orange"], document: [Upload, "blue"], document_reader: [ScanSearch, "indigo"], message: [Mail, "indigo"],
+};
+const isBadAction = (a) => /(failed|delete|revoke|reject|remove|suspend)/.test(a) && !/unreject/.test(a);
+const READER_DOC = { passport: "Passport", aadhaar: "Aadhaar", pan: "PAN card", bank_statement: "Bank statement", itr: "Income tax return", ssc: "10th marksheet", certificate: "12th marksheet" };
+// What the entry was done to, in words, or null when it adds nothing
+function auditSubject(e) {
+  if (!e.target) return null;
+  if (e.action === "document_reader.extract") return READER_DOC[e.target] || e.target;
+  const t = displayName(e.target);
+  if (t.toLowerCase() === String(e.actor || "").toLowerCase()) return null;
+  return t;
+}
 
 function AuditLogSection({ students, bankers, onOpenStudent }) {
   const [entries, setEntries] = useState([]);
@@ -5928,18 +5960,16 @@ function AuditLogSection({ students, bankers, onOpenStudent }) {
   const [logErr, setLogErr] = useState("");
   const [view, setView] = useState("all");
   const [actionFilter, setActionFilter] = useState("all");
-  const [who, setWho] = useState("");
   const [search, setSearch] = useState("");
   // What the list currently shows (applied when Search is pressed)
-  const [applied, setApplied] = useState({ who: "", search: "" });
+  const [applied, setApplied] = useState("");
   const [openEntry, setOpenEntry] = useState(null);
 
   const queryFor = useCallback(() => {
     const preset = AUDIT_VIEWS.find((v) => v.id === view)?.query || {};
     const q = { ...preset, limit: AUDIT_PAGE };
     if (actionFilter !== "all") { q.action = actionFilter; delete q.group; }
-    if (applied.who) q.actor = applied.who;
-    if (applied.search) q.search = applied.search;
+    if (applied) q.search = applied;
     return q;
   }, [view, actionFilter, applied]);
 
@@ -5951,7 +5981,7 @@ function AuditLogSection({ students, bankers, onOpenStudent }) {
       setEntries(fetched);
       setMore(hasMore);
     } catch (e) {
-      setLogErr("Could not load audit log: " + e.message);
+      setLogErr("Could not load the audit log: " + e.message);
     } finally {
       setLoading(false);
     }
@@ -5976,43 +6006,61 @@ function AuditLogSection({ students, bankers, onOpenStudent }) {
     void load();
   }, [load]);
 
-  const applySearch = (e) => {
-    e.preventDefault();
-    setApplied({ who: who.trim(), search: search.trim() });
-  };
-  const clearSearch = () => { setWho(""); setSearch(""); setApplied({ who: "", search: "" }); };
+  const applySearch = (e) => { e.preventDefault(); setApplied(search.trim()); };
+  const clearAll = () => { setSearch(""); setApplied(""); setActionFilter("all"); setView("all"); };
   const actionOptions = Object.keys(BANK_ACTIVITY_ACTION_LABELS)
     .sort((x, y) => bankActivityActionLabel(x).localeCompare(bankActivityActionLabel(y)));
-  const filtering = view !== "all" || actionFilter !== "all" || applied.who || applied.search;
+  const filtering = view !== "all" || actionFilter !== "all" || applied;
+
+  // Entries under a heading per day
+  const days = [];
+  for (const e of entries) {
+    const label = dayLabel(e.ts);
+    if (days[days.length - 1]?.label !== label) days.push({ label, items: [] });
+    days[days.length - 1].items.push(e);
+  }
 
   return (
-    <div className="audit-panel animate-fade-in">
-      <div className="audit-views" role="tablist" aria-label="Audit views">
+    <div className="al animate-fade-in">
+      <div className="al-views" role="tablist" aria-label="Audit views">
         {AUDIT_VIEWS.map((v) => (
           <button key={v.id} type="button" role="tab" aria-selected={view === v.id}
-            className={`audit-view${view === v.id ? " is-active" : ""}${v.id === "removed" ? " is-removed" : ""}`}
+            className={`al-view${view === v.id ? " is-on" : ""}${v.id === "removed" ? " is-removed" : ""}`}
             onClick={() => { setView(v.id); setActionFilter("all"); }}>
             {v.label}
           </button>
         ))}
       </div>
-      <form className="audit-toolbar" onSubmit={applySearch}>
-        <div className="audit-toolbar-filter">
-          <Filter size={13} />
-          <select className="advisor-filter-select" value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} aria-label="Action">
+
+      <form className="al-toolbar" onSubmit={applySearch} role="search">
+        <label className="al-search">
+          <Search size={16} aria-hidden="true" />
+          <span className="sr-only">Search the audit log</span>
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search a person, student or lender — press Enter" />
+          {search && <button type="button" className="al-search-clear" onClick={() => { setSearch(""); setApplied(""); }} aria-label="Clear search"><X size={14} /></button>}
+        </label>
+        <label className="al-select">
+          <Filter size={14} aria-hidden="true" />
+          <span className="sr-only">Action</span>
+          <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)}>
             <option value="all">All actions</option>
             {actionOptions.map((a) => <option key={a} value={a}>{bankActivityActionLabel(a)}</option>)}
           </select>
-          <input className="audit-input" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Who (e.g. Sainath)" aria-label="Who did it" />
-          <input className="audit-input audit-input--wide" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Student or lender name" aria-label="Student or lender" />
-          <button type="submit" className="btn btn-secondary btn-sm"><Search size={13} /> Search</button>
-          {(applied.who || applied.search) && <button type="button" className="btn btn-secondary btn-sm" onClick={clearSearch}><X size={13} /> Clear</button>}
-        </div>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={load} disabled={loading}>
-          <RefreshCw size={13} className={loading ? "spin" : ""} />
-          <span className="btn-label">Refresh</span>
+        </label>
+        <button type="submit" className="al-btn al-btn--primary"><Search size={15} /> Search</button>
+        <button type="button" className="al-btn" onClick={load} disabled={loading} aria-label="Refresh" title="Refresh">
+          <RefreshCw size={15} className={loading ? "spin" : ""} />
         </button>
       </form>
+
+      {(applied || actionFilter !== "all") && (
+        <p className="al-applied">
+          Showing {actionFilter !== "all" && <b>{bankActivityActionLabel(actionFilter)}</b>}
+          {actionFilter !== "all" && applied && " matching "}
+          {applied && <b>“{applied}”</b>}
+          <button type="button" className="al-link" onClick={clearAll}>Show everything</button>
+        </p>
+      )}
 
       {logErr && (
         <div className="admin-error animate-fade-in">
@@ -6022,56 +6070,58 @@ function AuditLogSection({ students, bankers, onOpenStudent }) {
       )}
 
       {loading ? (
-        <div className="admin-loading">
-          <div className="loading-dots"><span /><span /><span /></div>
-          Loading audit trail…
-        </div>
+        <div className="al-card al-state"><div className="loading-dots"><span /><span /><span /></div>Loading the audit log…</div>
       ) : entries.length === 0 ? (
-        <div className="admin-empty">
-          <div className="admin-empty-icon"><History size={28} /></div>
+        <div className="al-card al-state">
+          <History size={28} aria-hidden="true" />
           <h3>{filtering ? "Nothing matches" : "No activity recorded yet"}</h3>
-          <p>{filtering ? "Try another view, action or name. Every entry ever recorded is searched." : "Logins, loan status changes, and account management actions will show up here."}</p>
+          <p>{filtering ? "Try another view, action or name. The whole history is searched." : "Sign-ins, loan updates and account changes will show up here."}</p>
+          {filtering && <button type="button" className="al-btn" onClick={clearAll}>Show everything</button>}
         </div>
       ) : (
-        <div className="audit-table">
-          <div className="audit-row audit-row--head audit-row--5">
-            <span>Action</span>
-            <span>Who</span>
-            <span>Student</span>
-            <span>Lender</span>
-            <span>When</span>
-          </div>
-          {entries.map((e) => {
-            const removed = e.action === "banker_access.revoke";
-            const banker = e.details?.banker;
-            const ctx = e.context || {};
-            return (
-              <button type="button" className={`audit-row audit-row--5 audit-row--button${removed ? " is-removed" : ""}`} key={e.id} onClick={() => setOpenEntry(e)}>
-                <span className="audit-action">
-                  <span className={`audit-dot audit-dot--${removed ? "removed" : e.action.split(".")[0]}`} />
-                  <span>
-                    {bankActivityActionLabel(e.action)}
-                    {removed && ctx.grantedBy && (
-                      <span className="audit-sub">Undid access {ctx.grantedBy} {ctx.requestedBy ? "approved" : "granted"} on {shortWhen(ctx.grantedAt)}</span>
-                    )}
-                  </span>
-                </span>
-                <span className="audit-actor">
-                  {e.actor}
-                  {e.role && <span className="audit-role-pill">{e.role}</span>}
-                </span>
-                <span className="audit-target" title={e.target}>{e.target ? displayName(e.target) : "—"}</span>
-                <span className="audit-lender">
-                  {banker ? <>{banker}{ctx.bank && <span className="audit-bank">{ctx.bank}</span>}</> : "—"}
-                </span>
-                <span className="audit-time">{shortWhen(e.ts)}</span>
-              </button>
-            );
-          })}
+        <div className="al-card">
+          {days.map((d) => (
+            <section key={d.label} className="al-day" aria-label={d.label}>
+              <h3 className="al-day-head">{d.label}<span>{d.items.length}{more && d === days[days.length - 1] ? "+" : ""} event{d.items.length === 1 ? "" : "s"}</span></h3>
+              <ul className="al-list">
+                {d.items.map((e) => {
+                  const kind = e.action.split(".")[0];
+                  const [Icon, tone] = AUDIT_KIND[kind] || [History, "slate"];
+                  const bad = isBadAction(e.action);
+                  const subject = auditSubject(e);
+                  const banker = e.details?.banker;
+                  const ctx = e.context || {};
+                  return (
+                    <li key={e.id}>
+                      <button type="button" className={`al-row${bad ? " is-bad" : ""}`} onClick={() => setOpenEntry(e)}>
+                        <span className={`al-icon tone-${bad ? "red" : tone}`} aria-hidden="true"><Icon size={16} /></span>
+                        <span className="al-main">
+                          <span className="al-title">
+                            {bankActivityActionLabel(e.action)}
+                            {subject && <span className="al-subject">{subject}</span>}
+                          </span>
+                          <span className="al-meta">
+                            <span className="al-actor">{e.actor || "System"}</span>
+                            {e.role && <span className={`al-role role-${e.role}`}>{ACTIVITY_ROLE_LABELS[e.role] || e.role}</span>}
+                            {banker && <span className="al-lender"><Landmark size={12} aria-hidden="true" />{banker}{ctx.bank ? ` · ${ctx.bank}` : ""}</span>}
+                            {e.action === "banker_access.revoke" && ctx.grantedBy && (
+                              <span className="al-note">Undid access {ctx.grantedBy} {ctx.requestedBy ? "approved" : "granted"} on {shortWhen(ctx.grantedAt)}</span>
+                            )}
+                          </span>
+                        </span>
+                        <time className="al-time" dateTime={e.ts} title={new Date(e.ts).toLocaleString("en-IN")}>{clockTime(e.ts)}</time>
+                        <ChevronRight size={16} className="al-chev" aria-hidden="true" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
           {more && (
-            <div className="audit-more">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={loadMore} disabled={loadingMore}>
-                {loadingMore ? <RefreshCw size={13} className="spin" /> : <History size={13} />} Load older entries
+            <div className="al-more">
+              <button type="button" className="al-btn" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore ? <RefreshCw size={14} className="spin" /> : <History size={14} />} Load older entries
               </button>
             </div>
           )}
@@ -6147,9 +6197,25 @@ const BANK_ACTIVITY_ACTION_LABELS = {
   "lender.document_remove": "Removed a lender KYC document",
   "lender.document_reject": "Rejected a lender KYC document",
   "lender.document_unreject": "Undid a KYC document rejection",
+  "document_reader.access_change": "Changed a lender’s Document Reader access",
+  "document.email": "Emailed documents",
+  "document.email_failed": "Couldn’t email documents",
+  "consultancy.create": "Added a consultancy",
+  "consultancy.update": "Updated a consultancy",
+  "consultancy.delete": "Removed a consultancy",
+  "consultancy.merge": "Merged consultancies",
+  "consultancy.assign": "Assigned a consultancy",
+  "consultancy.request": "Requested a new consultancy",
+  "consultancy.request_approve": "Approved a consultancy request",
+  "consultancy.request_reject": "Rejected a consultancy request",
+  "consultancy.request_map": "Matched a consultancy request",
 };
 function bankActivityActionLabel(action) {
-  return BANK_ACTIVITY_ACTION_LABELS[action] || action;
+  if (BANK_ACTIVITY_ACTION_LABELS[action]) return BANK_ACTIVITY_ACTION_LABELS[action];
+  // An action without a label yet: "some_area.did_thing" -> "Some area: did thing"
+  const [area, what = ""] = String(action || "").split(".");
+  const words = (x) => x.replace(/_/g, " ");
+  return what ? `${words(area)[0].toUpperCase()}${words(area).slice(1)}: ${words(what)}` : words(area);
 }
 const BANK_ACTIVITY_ACTION_ICON = {
   ...AUDIT_ACTION_ICON,

@@ -3,8 +3,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  AlertTriangle, ArrowLeft, CheckCircle, Circle, Download, Eye, FileImage, FileText, History, Mail, MapPin,
-  Pencil, Phone, RefreshCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, Undo2, X,
+  AlertTriangle, ArrowLeft, CheckCircle, Circle, Download, Eye, FileImage, FileText, History, Landmark, Mail, MapPin,
+  Pencil, Phone, RefreshCw, Send, ShieldAlert, ShieldCheck, ThumbsDown, Undo2, UserRound, X,
 } from "lucide-react";
 import { getBankLogo } from "../../utils/bankOptions";
 import {
@@ -12,7 +12,8 @@ import {
   rejectLenderDocument, undoRejectLenderDocument,
 } from "../../utils/lenderKyc";
 import { getAuditLog } from "../../utils/driveApi";
-import { STATUS, initials, pct } from "../../utils/lenderStats";
+import { STATUS, initials, officerName, officerPlace, pct } from "../../utils/lenderStats";
+import { KycPill } from "./LendersInsights";
 import LenderReaderAccess from "./LenderReaderAccess";
 import "./LenderProfile.css";
 
@@ -152,6 +153,7 @@ export default function LenderProfile({
   const [viewing, setViewing] = useState(null);
   const [rejecting, setRejecting] = useState(null);
   const [docMsg, setDocMsg] = useState(null);
+  const [tab, setTab] = useState("details");
 
   const reloadKyc = () => fetchLenderProfile(banker.id).then((r) => { if (r.success) setFresh(r); }).catch(() => {});
   const undoReject = async (d) => {
@@ -187,7 +189,7 @@ export default function LenderProfile({
     () => students.filter((s) => (s.sharedBankers || []).includes(banker.name)),
     [students, banker.name],
   );
-  const name = p.contactName || banker.name;
+  const name = officerName({ ...banker, profile: p });
   const pinned = p.latitude != null && p.longitude != null;
   const proof = documents.some((d) => d.status !== "rejected" && (d.kind === "employee_id" || d.kind === "authorisation_letter"));
   const rejectedDocs = documents.filter((d) => d.status === "rejected");
@@ -202,74 +204,100 @@ export default function LenderProfile({
   ];
   const types = p.products?.types || [];
 
+  const missingNeeded = checklist.filter((c) => !c.ok && !c.optional).map((c) => c.label);
+  const place = officerPlace(p);
+  const firstName = name.split(" ")[0];
+  const tabs = [
+    { id: "details", label: "Details" },
+    { id: "students", label: "Students", count: held.length },
+    { id: "documents", label: "KYC documents", count: documents.length, alert: rejectedDocs.length > 0 },
+    ...(canManageReader ? [{ id: "reader", label: "Document Reader" }] : []),
+    { id: "activity", label: "Activity" },
+  ];
+  const kpis = [
+    { label: "Student files", value: o.files },
+    { label: "In process", value: o.inprocess },
+    { label: "Sanctioned", value: o.sanctioned, tone: "good" },
+    { label: "Rejected / dropped", value: o.rejected, tone: o.rejected ? "bad" : "" },
+    { label: "Sanctioned value", value: compactInr(o.value) },
+    { label: "Approval rate", value: approval == null ? "—" : `${approval}%` },
+  ];
+
   return (
     <div className="lpf">
       <div className="lpf-top">
-        <button type="button" className="lpf-back" onClick={onBack}><ArrowLeft size={16} /> Loan officers</button>
+        <button type="button" className="lpf-back" onClick={onBack}><ArrowLeft size={16} /> All loan officers</button>
         <div className="lpf-top-actions">
           <button type="button" className="lpf-btn is-quiet" onClick={() => onEdit(banker)}><Pencil size={15} /> Edit details</button>
           <button type="button" className="lpf-btn" onClick={() => onShare(banker)}><Send size={15} /> Share files</button>
         </div>
       </div>
 
-      <div className="lpf-layout">
-        {/* ── Identity card ── */}
-        <aside className="lpf-card lpf-id" aria-label="Officer">
-          <div className="lpf-id-top">
-            <span className="lpf-avatar" aria-hidden="true">{initials(name)}</span>
-            <h2 className={name.includes("@") ? "is-email" : undefined}>
-              {name.includes("@") ? <>{name.split("@")[0]}<wbr />@{name.split("@").slice(1).join("@")}</> : name}
-            </h2>
-            <p>{p.designation || "Designation not added"}</p>
-            <span className={`lpf-kyc ${kyc.complete ? "is-ok" : "is-missing"}`}>
-              {kyc.complete ? <><ShieldCheck size={14} /> KYC verified</> : <><ShieldAlert size={14} /> KYC incomplete</>}
-            </span>
+      {/* ── Who they are, how to reach them, how their files are doing ── */}
+      <section className="lpf-card lpf-hero" aria-label="Loan officer">
+        <div className="lpf-hero-main">
+          <span className="lpf-avatar" aria-hidden="true">{initials(name)}</span>
+          <div className="lpf-hero-id">
+            <div className="lpf-hero-line">
+              <h2>{name}</h2>
+              <KycPill banker={{ ...banker, kyc }} size="md" />
+              {banker.status !== "active" && <span className="lpf-disabled">Account disabled</span>}
+            </div>
+            <p className="lpf-hero-sub">
+              {p.designation || <span className="lpf-muted">Designation not added</span>}
+              {place && <><i aria-hidden="true" />{place}</>}
+            </p>
+            <p className="lpf-hero-bank">
+              <img src={getBankLogo(banker.bank)} alt="" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} />
+              <strong>{banker.bank || "No lender set"}</strong>
+              {p.lenderCode && <small>Code {p.lenderCode}</small>}
+            </p>
           </div>
-          <div className="lpf-id-bank">
-            <img src={getBankLogo(banker.bank)} alt="" />
-            <span><strong>{banker.bank || "No lender set"}</strong>{p.lenderCode && <small>Code {p.lenderCode}</small>}</span>
-          </div>
-          <ul className="lpf-actions">
-            {p.mobile && <li><a href={`tel:+91${p.mobile}`}><Phone size={15} /><span>Mobile<b>{p.mobile}</b></span></a></li>}
-            {p.landline && <li><a href={`tel:${p.landline.replace(/[^\d+]/g, "")}`}><Phone size={15} /><span>Landline<b>{p.landline}</b></span></a></li>}
-            {banker.email && <li><a href={`mailto:${banker.email}`}><Mail size={15} /><span>Email<b>{banker.email}</b></span></a></li>}
-            {pinned && <li><a href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`} target="_blank" rel="noopener noreferrer"><MapPin size={15} /><span>Branch<b>{[p.branchName, p.city].filter(Boolean).join(", ")}</b></span></a></li>}
+          <ul className="lpf-contact" aria-label="Contact">
+            {banker.email && <li><a href={`mailto:${banker.email}`} title={banker.email}><Mail size={15} aria-hidden="true" /><span><small>Email</small>{banker.email}</span></a></li>}
+            {p.mobile && <li><a href={`tel:+91${p.mobile}`}><Phone size={15} aria-hidden="true" /><span><small>Mobile</small>{p.mobile}</span></a></li>}
+            {p.landline && <li><a href={`tel:${p.landline.replace(/[^\d+]/g, "")}`}><Phone size={15} aria-hidden="true" /><span><small>Landline</small>{p.landline}</span></a></li>}
+            {pinned && <li><a href={`https://www.google.com/maps?q=${p.latitude},${p.longitude}`} target="_blank" rel="noopener noreferrer"><MapPin size={15} aria-hidden="true" /><span><small>Branch on map</small>{p.branchName || p.city || "Open map"}</span></a></li>}
           </ul>
-          <dl className="lpf-id-meta">
-            <div><dt>Account</dt><dd>{banker.status === "active" ? "Active" : "Disabled"}</dd></div>
-            <div><dt>Added</dt><dd>{day(banker.createdAt)}</dd></div>
-            <div><dt>Details updated</dt><dd>{p.updatedAt ? `${day(p.updatedAt)}${p.updatedBy ? ` · ${p.updatedBy}` : ""}` : "—"}</dd></div>
-          </dl>
-        </aside>
+        </div>
+        <dl className="lpf-kpis">
+          {kpis.map((k) => <div key={k.label} className={k.tone ? `is-${k.tone}` : undefined}><dt>{k.label}</dt><dd>{k.value}</dd></div>)}
+        </dl>
+        {o.files > 0 && (
+          <div className="lpf-split">
+            <div className="lpf-statusbar" role="img" aria-label={STATUS.map((st) => `${o[st.key]} ${st.label.toLowerCase()}`).join(", ")}>
+              {STATUS.map((st) => o[st.key] > 0 && <span key={st.key} style={{ flexGrow: o[st.key], background: st.color }} title={`${st.label}: ${o[st.key]}`} />)}
+            </div>
+            <ul className="lpf-legend">{STATUS.map((st) => <li key={st.key}><i style={{ background: st.color }} />{st.label} <b>{o[st.key]}</b></li>)}</ul>
+          </div>
+        )}
+      </section>
 
-        <div className="lpf-main">
-          {/* ── Performance ── */}
-          <section className="lpf-card lpf-perf" aria-label="Performance">
-            <dl className="lpf-tiles">
-              <div><dt>Files</dt><dd>{o.files}</dd></div>
-              <div><dt>In process</dt><dd>{o.inprocess}</dd></div>
-              <div className="is-good"><dt>Sanctioned</dt><dd>{o.sanctioned}</dd></div>
-              <div><dt>Rejected / dropped</dt><dd>{o.rejected}</dd></div>
-              <div><dt>Sanctioned value</dt><dd>{compactInr(o.value)}</dd></div>
-              <div><dt>Approval rate</dt><dd>{approval == null ? "—" : `${approval}%`}</dd></div>
-            </dl>
-            {o.files > 0 && (
-              <>
-                <div className="lpf-statusbar" role="img" aria-label={STATUS.map((st) => `${o[st.key]} ${st.label.toLowerCase()}`).join(", ")}>
-                  {STATUS.map((st) => o[st.key] > 0 && <span key={st.key} style={{ flexGrow: o[st.key], background: st.color }} title={`${st.label}: ${o[st.key]}`} />)}
-                </div>
-                <ul className="lpf-legend">{STATUS.map((st) => <li key={st.key}><i style={{ background: st.color }} />{st.label} <b>{o[st.key]}</b></li>)}</ul>
-              </>
-            )}
-          </section>
+      {!kyc.complete && (
+        <div className="lpf-alert" role="status">
+          <ShieldAlert size={20} aria-hidden="true" />
+          <div>
+            <strong>{firstName} can’t open student files until their KYC is complete</strong>
+            <span>{missingNeeded.length ? `Still needed: ${missingNeeded.join(", ")}.` : "Some details are still missing."} They’re asked at their next sign-in, or you can fill it in now.</span>
+          </div>
+          <button type="button" className="lpf-btn is-warn" onClick={() => onEdit(banker)}><Pencil size={15} /> Complete KYC</button>
+        </div>
+      )}
 
-          {/* ── Document Reader trial (Flyurdream superadmin only) ── */}
-          {canManageReader && <LenderReaderAccess bankerId={banker.id} />}
+      <div className="lpf-tabs" role="tablist" aria-label="Profile sections">
+        {tabs.map((t) => (
+          <button key={t.id} type="button" role="tab" id={`lpf-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="lpf-panel" className={`lpf-tab${tab === t.id ? " is-on" : ""}`} onClick={() => setTab(t.id)}>
+            {t.label}
+            {t.count != null && <b className={t.alert ? "is-alert" : undefined}>{t.count}</b>}
+          </button>
+        ))}
+      </div>
 
-          <div className="lpf-two">
-            {/* ── KYC checklist ── */}
+      <div id="lpf-panel" role="tabpanel" aria-labelledby={`lpf-tab-${tab}`} className="lpf-panel">
+        {tab === "details" && (
+          <div className="lpf-grid">
             <section className="lpf-card">
-              <Section title="KYC checklist" icon={ShieldCheck}>
+              <Section title="KYC checklist" icon={ShieldCheck} action={!kyc.complete && <button type="button" className="lpf-link" onClick={() => onEdit(banker)}>Fill in</button>}>
                 <ul className="lpf-check">
                   {checklist.map((c) => (
                     <li key={c.label} className={c.ok ? "is-ok" : c.optional ? "is-optional" : "is-missing"}>
@@ -278,11 +306,9 @@ export default function LenderProfile({
                     </li>
                   ))}
                 </ul>
-                {!kyc.complete && <p className="lpf-note">Until this is complete, they can’t open student files. They’re asked at their next sign-in.</p>}
               </Section>
             </section>
 
-            {/* ── Branch ── */}
             <section className="lpf-card">
               <Section title="Branch" icon={MapPin}>
                 <dl className="lpf-rows">
@@ -299,28 +325,65 @@ export default function LenderProfile({
                 )}
               </Section>
             </section>
-          </div>
 
-          {/* ── What they cover ── */}
+            <section className="lpf-card">
+              <Section title="What they cover" icon={Landmark}>
+                <dl className="lpf-rows lpf-rows--wide">
+                  <Row label="Products">{types.length ? <span className="lpf-chips">{types.map((t) => <span key={t} className="lpf-chip">{t === "secured" ? "Secured" : "Unsecured"}</span>)}</span> : null}</Row>
+                  <Row label="Countries">{p.products?.countries}</Row>
+                  <Row label="Courses">{p.products?.courses}</Row>
+                  <Row label="Notes">{p.notes && <span className="lpf-notes">{p.notes}</span>}</Row>
+                </dl>
+              </Section>
+            </section>
+
+            <section className="lpf-card">
+              <Section title="Account" icon={UserRound}>
+                <dl className="lpf-rows lpf-rows--wide">
+                  <Row label="Signs in with">{banker.email}</Row>
+                  <Row label="Status">{banker.status === "active" ? "Active" : "Disabled"}</Row>
+                  <Row label="Added">{banker.createdAt ? day(banker.createdAt) : null}</Row>
+                  <Row label="Last updated">{p.updatedAt ? `${day(p.updatedAt)}${p.updatedBy ? ` by ${p.updatedBy}` : ""}` : null}</Row>
+                </dl>
+              </Section>
+            </section>
+          </div>
+        )}
+
+        {tab === "students" && (
           <section className="lpf-card">
-            <Section title="What they cover">
-              <dl className="lpf-rows lpf-rows--wide">
-                <Row label="Products">{types.length ? <span className="lpf-chips">{types.map((t) => <span key={t} className="lpf-chip">{t === "secured" ? "Secured" : "Unsecured"}</span>)}</span> : null}</Row>
-                <Row label="Countries">{p.products?.countries}</Row>
-                <Row label="Courses">{p.products?.courses}</Row>
-                <Row label="Notes">{p.notes && <span className="lpf-notes">{p.notes}</span>}</Row>
-              </dl>
+            <Section title={`Students shared with ${firstName}`} action={<button type="button" className="lpf-link" onClick={() => onShare(banker)}>Manage sharing</button>}>
+              {held.length === 0 ? (
+                <div className="lpf-blank">
+                  <p>No students are shared with {firstName} yet.</p>
+                  <button type="button" className="lpf-btn" onClick={() => onShare(banker)}><Send size={15} /> Share files</button>
+                </div>
+              ) : (
+                <ul className="lpf-students">
+                  {held.map((s) => (
+                    <li key={s.studentKey || s.name}>
+                      <button type="button" onClick={() => onOpenStudent(s)}>
+                        <span className="lpf-s-name"><strong>{s.personalInfo?.firstName ? [s.personalInfo.firstName, s.personalInfo.lastName].filter(Boolean).join(" ") : (s.name || "").split("__")[0]}</strong><small>{s.applicationId || s.email || ""}</small></span>
+                        {renderStatus(s)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Section>
           </section>
+        )}
 
-          {/* ── Documents ── */}
+        {tab === "documents" && (
           <section className="lpf-card">
-            <Section title={`KYC documents (${documents.length})`} icon={FileText} action={<button type="button" className="lpf-link" onClick={() => onEdit(banker)}>Add or remove</button>}>
+            <Section title="KYC documents" icon={FileText} action={<button type="button" className="lpf-link" onClick={() => onEdit(banker)}>Add or remove</button>}>
+              {docMsg && <p className={`bl-msg bl-msg--${docMsg.type}`} role="status">{docMsg.text}</p>}
               {documents.length === 0 ? (
-                <p className="lpf-empty"><ShieldAlert size={16} /> No documents uploaded yet. An Employee ID card or an Authorisation letter completes their KYC.</p>
+                <div className="lpf-blank">
+                  <p>No documents yet. An Employee ID card or an authorisation letter completes their KYC.</p>
+                  <button type="button" className="lpf-btn" onClick={() => onEdit(banker)}><FileText size={15} /> Upload a document</button>
+                </div>
               ) : (
-                <>
-                {docMsg && <p className={`bl-msg bl-msg--${docMsg.type}`} role="status">{docMsg.text}</p>}
                 <ul className="lpf-docs">
                   {documents.map((d) => (
                     <li key={d.id} className={`lpf-doc${d.status === "rejected" ? " is-rejected" : ""}`}>
@@ -332,7 +395,7 @@ export default function LenderProfile({
                       </span>
                       <span className="lpf-doc-actions">
                         <button type="button" className="lpf-btn is-quiet is-sm" onClick={() => setViewing(d)}><Eye size={14} /> View</button>
-                        <button type="button" className="lpf-icon" onClick={() => openLenderDocument(banker.id, d, { download: true })} aria-label={`Download ${d.name}`}><Download size={15} /></button>
+                        <button type="button" className="lpf-icon" onClick={() => openLenderDocument(banker.id, d, { download: true })} aria-label={`Download ${d.name}`} title="Download"><Download size={15} /></button>
                         {d.status !== "rejected" && (
                           <button type="button" className="lpf-icon is-danger" onClick={() => setRejecting(d)} aria-label={`Reject ${d.name}`} title="Reject and ask to re-upload"><ThumbsDown size={15} /></button>
                         )}
@@ -348,30 +411,14 @@ export default function LenderProfile({
                     </li>
                   ))}
                 </ul>
-                </>
               )}
             </Section>
           </section>
+        )}
 
-          {/* ── Students they hold ── */}
-          <section className="lpf-card">
-            <Section title={`Students shared with them (${held.length})`} action={<button type="button" className="lpf-link" onClick={() => onShare(banker)}>Manage sharing</button>}>
-              {held.length === 0 ? <p className="lpf-empty">No students shared with this officer yet.</p> : (
-                <ul className="lpf-students">
-                  {held.map((s) => (
-                    <li key={s.studentKey || s.name}>
-                      <button type="button" onClick={() => onOpenStudent(s)}>
-                        <span className="lpf-s-name"><strong>{s.personalInfo?.firstName ? [s.personalInfo.firstName, s.personalInfo.lastName].filter(Boolean).join(" ") : (s.name || "").split("__")[0]}</strong><small>{s.applicationId || s.email || ""}</small></span>
-                        {renderStatus(s)}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-          </section>
+        {tab === "reader" && canManageReader && <LenderReaderAccess bankerId={banker.id} />}
 
-          {/* ── Activity ── */}
+        {tab === "activity" && (
           <section className="lpf-card">
             <Section title="Activity" icon={History}>
               {activity === null ? <p className="lpf-empty"><RefreshCw size={14} className="spin" /> Loading…</p>
@@ -395,7 +442,7 @@ export default function LenderProfile({
                 )}
             </Section>
           </section>
-        </div>
+        )}
       </div>
 
       {viewing && <DocViewer bankerId={banker.id} doc={viewing} onClose={() => setViewing(null)} onReject={(d) => { setViewing(null); setRejecting(d); }} />}
