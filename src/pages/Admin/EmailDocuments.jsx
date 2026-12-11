@@ -72,7 +72,7 @@ export default function EmailDocumentsDialog({ studentName, studentKey, files, o
           ) : (
             <>
               {!settings.configured && (
-                <p className="ed-warn"><AlertCircle size={15} aria-hidden="true" /> Email isn&apos;t set up on the server yet, so this can&apos;t send. Ask whoever manages the backend to add the DocLocker mailbox&apos;s app password.</p>
+                <p className="ed-warn"><AlertCircle size={15} aria-hidden="true" /> Email isn&apos;t set up on the server yet, so this can&apos;t send. Ask whoever manages the backend to set up email sending.</p>
               )}
               <fieldset className="ed-to">
                 <legend>Send to</legend>
